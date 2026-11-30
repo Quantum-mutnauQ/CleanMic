@@ -1,3 +1,4 @@
+use crate::i18n::tr;
 use oxiaudio_dsp::{biquad, BiquadFilter, Compressor, DeEsser, Expander, MultibandCompressor, NoiseGate,ParametricEq,};
 use std::f32::consts::FRAC_1_SQRT_2;
 use gtk::prelude::*;
@@ -21,15 +22,15 @@ pub trait Effect: Send + 'static {
     where
         Self: Sized;
 
-    fn name() -> &'static str
+    fn name() -> &'static String
     where
         Self: Sized;
 
-    fn description() -> &'static str
+    fn description() -> &'static String
     where
         Self: Sized;
 
-    fn category() -> &'static str
+    fn category() -> &'static String
     where
         Self: Sized;
 }
@@ -54,9 +55,9 @@ impl Default for EffectChain {
 }
 
 pub struct EffectDescriptor {
-    pub name: &'static str,
-    pub description: &'static str,
-    pub category: &'static str,
+    pub name: &'static String,
+    pub description: &'static String,
+    pub category: &'static String,
     pub constructor: fn() -> HeapBox<dyn Effect>,
 }
 
@@ -240,16 +241,16 @@ impl Effect for Filter {
         gtk::Box::new(Orientation::Vertical, 0)
     }
 
-    fn name() -> &'static str {
-        "Filter"
+    fn name() -> &'static String {
+        std::boxed::Box::leak(std::boxed::Box::new(tr("Filter")))
     }
 
-    fn description() -> &'static str {
-        ""
+    fn description() -> &'static String {
+        std::boxed::Box::leak(std::boxed::Box::new(tr("")))
     }
 
-    fn category() -> &'static str {
-        ""
+    fn category() -> &'static String {
+       std::boxed::Box::leak(std::boxed::Box::new(tr("")))
     }
 }
 
@@ -306,16 +307,16 @@ impl Effect for CompressorFx {
     fn configGUI(&self, send: ParamSender) -> gtk::Box{
         gtk::Box::new(Orientation::Vertical, 0)
     }
-    fn name() -> &'static str {
-        "CompressorFx"
+    fn name() -> &'static String {
+        std::boxed::Box::leak(std::boxed::Box::new(tr("CompressorFx")))
     }
 
-    fn description() -> &'static str {
-        ""
+    fn description() -> &'static String {
+        std::boxed::Box::leak(std::boxed::Box::new(tr("")))
     }
 
-    fn category() -> &'static str {
-        ""
+    fn category() -> &'static String {
+        std::boxed::Box::leak(std::boxed::Box::new(tr("")))
     }
 }
 
@@ -360,16 +361,16 @@ impl Effect for ExpanderFx {
         gtk::Box::new(Orientation::Vertical, 0)
     }
 
-    fn name() -> &'static str {
-        "ExpanderFX"
+    fn name() -> &'static String {
+        std::boxed::Box::leak(std::boxed::Box::new(tr("ExpanderFX")))
     }
 
-    fn description() -> &'static str {
-        ""
+    fn description() -> &'static String {
+        std::boxed::Box::leak(std::boxed::Box::new(tr("")))
     }
 
-    fn category() -> &'static str {
-        ""
+    fn category() -> &'static String {
+        std::boxed::Box::leak(std::boxed::Box::new(tr("")))
     }
 }
 
@@ -472,16 +473,16 @@ impl Effect for GateFx {
        gtk::Box::new(Orientation::Vertical, 0)
     }
 
-    fn name() -> &'static str {
-        "GateFx"
+    fn name() -> &'static String {
+        std::boxed::Box::leak(std::boxed::Box::new(tr("GateFx")))
     }
 
-    fn description() -> &'static str {
-        ""
+    fn description() -> &'static String {
+        std::boxed::Box::leak(std::boxed::Box::new(tr("")))
     }
 
-    fn category() -> &'static str {
-        ""
+    fn category() -> &'static String {
+        std::boxed::Box::leak(std::boxed::Box::new(tr("")))
     }
 }
 
@@ -534,16 +535,16 @@ impl Effect for DeEsserFx {
         gtk::Box::new(Orientation::Vertical, 0)
     }
 
-    fn name() -> &'static str {
-        "DeEsserFx"
+    fn name() -> &'static String {
+        std::boxed::Box::leak(std::boxed::Box::new(tr("DeEsserFx")))
     }
 
-    fn description() -> &'static str {
-        ""
+    fn description() -> &'static String {
+        std::boxed::Box::leak(std::boxed::Box::new(tr("")))
     }
 
-    fn category() -> &'static str {
-        ""
+    fn category() -> &'static String {
+        std::boxed::Box::leak(std::boxed::Box::new(tr("")))
     }
 }
 
@@ -617,16 +618,16 @@ impl Effect for MultibandFx {
         gtk::Box::new(Orientation::Vertical, 0)
     }
 
-    fn name() -> &'static str {
-        "Multiband Fx"
+    fn name() -> &'static String {
+        std::boxed::Box::leak(std::boxed::Box::new(tr("Multiband Fx")))
     }
 
-    fn description() -> &'static str {
-        ""
+    fn description() -> &'static String {
+        std::boxed::Box::leak(std::boxed::Box::new(tr("")))
     }
 
-    fn category() -> &'static str {
-        ""
+    fn category() -> &'static String {
+       std::boxed::Box::leak(std::boxed::Box::new(tr("")))
     }
 }
 
@@ -651,30 +652,31 @@ impl Effect for Gain {
     }
 
     fn configGUI(&self, send: ParamSender) -> gtk::Box{
-        let settings = gtk::Box::new(Orientation::Vertical, 0);
+        let gain_db_box = gtk::Box::new(Orientation::Horizontal, 10);
 
-        let spin = gtk::SpinButton::with_range(-40.0, 40.0, 0.5);
+        let gain_db_label = gtk::Label::new(Some(&tr("Gain (db): ")));
+        gain_db_box.append(&gain_db_label);
 
-        spin.connect_value_changed(move |s| send("gain_db", s.value() as f32));
+        let gain_db_spin = gtk::SpinButton::with_range(-40.0, 40.0, 0.5);
+        gain_db_spin.connect_value_changed(move |s| send("gain_db", s.value() as f32));
+        gain_db_box.append(&gain_db_spin);
 
-        settings.append(&spin);
-
-        settings
+        gain_db_box
     }
 
     fn set_param(&mut self, p: &str, v: f32) {
         if p == "gain_db" { self.0 = db_to_lin(v); }
     }
 
-    fn name() -> &'static str {
-        "Gain"
+    fn name() -> &'static String {
+        std::boxed::Box::leak(std::boxed::Box::new(tr("Gain")))
     }
 
-    fn description() -> &'static str {
-        "Adjusts the audio volume."
+    fn description() -> &'static String {
+        std::boxed::Box::leak(std::boxed::Box::new(tr("Adjusts the audio volume.")))
     }
 
-    fn category() -> &'static str {
-        "Dynamics"
+    fn category() -> &'static String {
+        std::boxed::Box::leak(std::boxed::Box::new(tr("Dynamics")))
     }
 }

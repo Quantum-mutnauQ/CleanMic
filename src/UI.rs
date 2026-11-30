@@ -573,6 +573,7 @@ pub fn effectTemplateGUI(title: String, setting: &gtk::Box) -> (gtk::Box, gtk::C
     remove.set_hexpand(true);
     hbox.append(&remove);
 
+    setting.set_margin_start(30);
 
     (vbox, titleCheck , up, down, remove)
 }
