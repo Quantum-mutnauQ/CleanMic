@@ -69,6 +69,12 @@ pub fn available_effects() -> Vec<EffectDescriptor> {
             category: Gain::category(),
             constructor: || HeapBox::new(Gain::new()),
         },
+        EffectDescriptor {
+            name: MultibandFx::name(),
+            description: MultibandFx::description(),
+            category: MultibandFx::category(),
+            constructor: || HeapBox::new(MultibandFx::new()),
+        },
     ]
 }
 
@@ -560,7 +566,7 @@ pub struct MultibandFx {
 }
 
 impl MultibandFx {
-    pub fn new(m: MultibandCompressor, sr: u32) -> Self {
+    pub fn create(m: MultibandCompressor, sr: u32) -> Self {
         let n = m.bands.len();
         let bands = m
             .bands
@@ -584,6 +590,50 @@ impl MultibandFx {
             })
             .collect();
         Self { bands }
+    }
+
+
+    fn frequen_band(typ: &str, send: ParamSender) -> gtk::Expander {
+        let settings_box = gtk::Box::new(Orientation::Vertical, 10);
+
+        let expander = gtk::Expander::new(Some(&tr(typ)));
+        expander.set_child(Some(&settings_box));
+
+        let (threshold, ratio, attack, release, makeup, gain) = match typ {
+            "low" => ("threshold_low", "ratio_low", "attack_low", "release_low", "makeup_gain_low", "band_gain_low",),
+            "mid" => ("threshold_mid", "ratio_mid", "attack_mid", "release_mid", "makeup_gain_mid", "band_gain_mid",),
+            "high" => ("threshold_high", "ratio_high", "attack_high", "release_high", "makeup_gain_high", "band_gain_high",),
+            _ => return expander,
+        };
+
+        Self::add_spin(&settings_box, &tr("Threshold (dB)"), -60.0, 0.0, 0.5, threshold, send.clone());
+
+        Self::add_spin(&settings_box, &tr("Ratio (x:1)"), 1.0, 20.0, 0.5, ratio, send.clone());
+
+        Self::add_spin(&settings_box, &tr("Attack (ms)"), 0.1, 200.0, 0.5, attack, send.clone());
+
+        Self::add_spin(&settings_box, &tr("Release (ms)"), 5.0, 1000.0, 1.0, release, send.clone());
+
+        Self::add_spin(&settings_box, &tr("Makeup Gain (dB)"), -12.0, 24.0, 1.0, makeup, send.clone());
+
+        Self::add_spin(&settings_box, &tr("Band Gain (dB)"), -12.0, 12.0, 1.0, gain, send.clone());
+
+        expander
+    }
+
+    fn add_spin(parent: &gtk::Box, label: &str, min: f64, max: f64, step: f64, param: &'static str, send: ParamSender,) {
+        let row = gtk::Box::new(Orientation::Horizontal, 10);
+
+        row.append(&gtk::Label::new(Some(&tr(label))));
+
+        let spin = gtk::SpinButton::with_range(min, max, step);
+
+        spin.connect_value_changed(move |s| {
+            send(param, s.value() as f32);
+        });
+
+        row.append(&spin);
+        parent.append(&row);
     }
 }
 
@@ -611,11 +661,45 @@ impl Effect for MultibandFx {
             *s = sum;
         }
     }
+
     fn new() -> Self {
-        Self::new(MultibandCompressor::three_band(-20.0, -20.0, -20.0), SAMPLE_RATE)
+        Self::create(MultibandCompressor::three_band(-20.0, -20.0, -20.0), SAMPLE_RATE)
     }
-    fn configGUI(&self, send: ParamSender) -> gtk::Box{
-        gtk::Box::new(Orientation::Vertical, 0)
+
+    fn set_param(&mut self, p: &str, v: f32) {
+        if p == "low_mid" { }
+    }
+
+    fn configGUI(&self, send: ParamSender) -> gtk::Box {
+        let multiband_box = gtk::Box::new(Orientation::Vertical, 10);
+
+        let low_mid_box = gtk::Box::new(Orientation::Horizontal, 10);
+        multiband_box.append(&low_mid_box);
+
+        let low_mid_label = gtk::Label::new(Some(&tr("Low / Mid: ")));
+        low_mid_box.append(&low_mid_label);
+
+        let low_mid_spin = gtk::SpinButton::with_range(20.0, 1000.0, 0.5);
+        let low_mid = send.clone();
+        low_mid_spin.connect_value_changed(move |s| low_mid("low_mid", s.value() as f32));
+        low_mid_box.append(&low_mid_spin);
+
+        let mid_high_box = gtk::Box::new(Orientation::Horizontal, 10);
+        multiband_box.append(&mid_high_box);
+
+        let mid_high_label = gtk::Label::new(Some(&tr("Mid / High: ")));
+        mid_high_box.append(&mid_high_label);
+
+        let mid_high_spin = gtk::SpinButton::with_range(4000.0, 20000.0, 0.5);
+        let mid_high = send.clone();
+        mid_high_spin.connect_value_changed(move |s| mid_high("mid_high", s.value() as f32));
+        mid_high_box.append(&mid_high_spin);
+
+        multiband_box.append(&Self::frequen_band("low",send.clone()));
+        multiband_box.append(&Self::frequen_band("mid",send.clone()));
+        multiband_box.append(&Self::frequen_band("high",send.clone()));
+
+        multiband_box
     }
 
     fn name() -> &'static String {
