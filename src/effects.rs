@@ -75,6 +75,18 @@ pub fn available_effects() -> Vec<EffectDescriptor> {
             category: MultibandFx::category(),
             constructor: || HeapBox::new(MultibandFx::new()),
         },
+        EffectDescriptor {
+            name: DeEsserFx::name(),
+            description: DeEsserFx::description(),
+            category: DeEsserFx::category(),
+            constructor: || HeapBox::new(DeEsserFx::new()),
+        },
+        EffectDescriptor {
+            name: GateFx::name(),
+            description: GateFx::description(),
+            category: GateFx::category(),
+            constructor: || HeapBox::new(GateFx::new()),
+        },
     ]
 }
 
@@ -381,7 +393,6 @@ impl Effect for ExpanderFx {
 }
 
 // ───────────────────────────── Noise Gate ─────────────────────────────
-
 #[derive(Clone, Copy, PartialEq)]
 enum GateState {
     Closed,
@@ -393,25 +404,41 @@ enum GateState {
 
 pub struct GateFx {
     threshold: f32,
+    hysteresis: f32,
     floor: f32,
     attack_n: usize,
     hold_n: usize,
     release_n: usize,
+    sample_rate: u32,
     state: GateState,
     counter: usize,
     gain: f32,
 }
 
 impl GateFx {
-    pub fn new(p: NoiseGate, sr: u32) -> Self {
-        let n = |ms: f32| (ms * sr as f32 / 1000.0).max(1.0) as usize;
+    pub fn create(p: NoiseGate, sr: u32) -> Self {
+        let n = |ms: f32| {
+            (ms * sr as f32 / 1000.0).max(1.0) as usize
+        };
+
         let floor = db_to_lin(p.range_db);
+
         Self {
-            threshold: if p.threshold_db <= -199.0 { 0.0 } else { db_to_lin(p.threshold_db) },
+            threshold: if p.threshold_db <= -199.0 {
+                0.0
+            } else {
+                db_to_lin(p.threshold_db)
+            },
+
+            hysteresis: 5.0,
             floor,
+
             attack_n: n(p.attack_ms),
             hold_n: n(p.hold_ms),
             release_n: n(p.release_ms),
+
+            sample_rate: sr,
+
             state: GateState::Closed,
             counter: 0,
             gain: floor,
@@ -421,12 +448,29 @@ impl GateFx {
     #[inline]
     fn tick(&mut self, x: f32) -> f32 {
         use GateState::*;
-        let above = x.abs() >= self.threshold;
+
+        let open_threshold = self.threshold;
+        let close_threshold =
+            self.threshold * 10.0_f32.powf(-self.hysteresis / 20.0);
+
+        let level = x.abs();
+
+        let above_open = level >= open_threshold;
+        let above_close = level >= close_threshold;
+
         let (state, counter) = match self.state {
-            Closed => if above { (Attack, 0) } else { (Closed, self.counter) },
+            Closed => {
+                if above_open {
+                    (Attack, 0)
+                } else {
+                    (Closed, 0)
+                }
+            }
+
             Attack => {
                 let c = self.counter + 1;
-                if !above && c >= self.attack_n {
+
+                if !above_open {
                     (Closed, 0)
                 } else if c >= self.attack_n {
                     (Open, 0)
@@ -434,24 +478,44 @@ impl GateFx {
                     (Attack, c)
                 }
             }
-            Open => if above { (Open, 0) } else { (Hold, 0) },
-            Hold => {
-                if above {
+
+            Open => {
+                if above_close {
                     (Open, 0)
                 } else {
-                    let c = self.counter + 1;
-                    if c >= self.hold_n { (Release, 0) } else { (Hold, c) }
+                    (Hold, 0)
                 }
             }
-            Release => {
-                if above {
+
+            Hold => {
+                if above_close {
                     (Open, 0)
                 } else {
                     let c = self.counter + 1;
-                    if c >= self.release_n { (Closed, 0) } else { (Release, c) }
+
+                    if c >= self.hold_n {
+                        (Release, 0)
+                    } else {
+                        (Hold, c)
+                    }
+                }
+            }
+
+            Release => {
+                if above_close {
+                    (Open, 0)
+                } else {
+                    let c = self.counter + 1;
+
+                    if c >= self.release_n {
+                        (Closed, 0)
+                    } else {
+                        (Release, c)
+                    }
                 }
             }
         };
+
         self.state = state;
         self.counter = counter;
 
@@ -459,10 +523,27 @@ impl GateFx {
             Closed => self.floor,
             Open | Hold => 1.0,
             Attack => self.floor + (1.0 - self.floor) * counter as f32 / self.attack_n as f32,
-            Release => 1.0 - (1.0 - self.floor) * counter as f32 / self.release_n as f32,
+            Release => 1.0 - (1.0 - self.floor)  * counter as f32 / self.release_n as f32,
         };
+
         self.gain = self.gain * 0.9 + target * 0.1;
+
         x * self.gain
+    }
+
+    fn add_spin(parent: &gtk::Box, label: &str, min: f64, max: f64, step: f64, param: String, send: ParamSender,) {
+        let row = gtk::Box::new(Orientation::Horizontal, 10);
+
+        row.append(&gtk::Label::new(Some(&tr(label))));
+
+        let spin = gtk::SpinButton::with_range(min, max, step);
+
+        spin.connect_value_changed(move |s| {
+            send(&param, s.value() as f32);
+        });
+
+        row.append(&spin);
+        parent.append(&row);
     }
 }
 
@@ -472,11 +553,57 @@ impl Effect for GateFx {
             *s = self.tick(*s);
         }
     }
+
     fn new() -> Self {
-        Self::new(NoiseGate::new(-50.0), SAMPLE_RATE)
+        Self::create(NoiseGate::new(-50.0), SAMPLE_RATE)
     }
-    fn configGUI(&self, send: ParamSender) -> gtk::Box{
-       gtk::Box::new(Orientation::Vertical, 0)
+
+    fn set_param(&mut self, p: String, v: f32) {
+        match p.as_str() {
+            "threshold" => {
+                self.threshold = db_to_lin(v);
+            }
+
+            "range" => {
+                self.floor = db_to_lin(v);
+            }
+
+            "attack" => {
+                self.attack_n = (v * self.sample_rate as f32 / 1000.0).max(1.0) as usize;
+            }
+
+            "hold" => {
+                self.hold_n = (v * self.sample_rate as f32 / 1000.0).max(1.0) as usize;
+            }
+
+            "release" => {
+                self.release_n = (v * self.sample_rate as f32 / 1000.0).max(1.0) as usize;
+            }
+
+            "hysteresis" => {
+                self.hysteresis = v.clamp(0.0, 30.0);
+            }
+
+            _ => {}
+        }
+    }
+
+    fn configGUI(&self, send: ParamSender) -> gtk::Box {
+        let gate_fx = gtk::Box::new(Orientation::Vertical, 10);
+
+        Self::add_spin(&gate_fx, &tr("Threshold (dB)"), -60.0, 0.0, 0.5, "threshold".to_string(), send.clone());
+
+        Self::add_spin(&gate_fx, &tr("Range (dB)"), -100.0, 0.0, 1.0, "range".to_string(), send.clone());
+
+        Self::add_spin(&gate_fx, &tr("Attack (ms)"), 0.1, 200.0, 0.5, "attack".to_string(), send.clone());
+
+        Self::add_spin(&gate_fx, &tr("Hold (ms)"), 0.0, 1000.0, 1.0, "hold".to_string(), send.clone());
+
+        Self::add_spin(&gate_fx, &tr("Release (ms)"), 5.0, 1000.0, 1.0, "release".to_string(), send.clone());
+
+        Self::add_spin(&gate_fx, &tr("Hysteresis (dB)"), 0.0, 30.0, 0.5, "hysteresis".to_string(), send.clone());
+
+        gate_fx
     }
 
     fn name() -> &'static String {
@@ -504,7 +631,7 @@ pub struct DeEsserFx {
 }
 
 impl DeEsserFx {
-    pub fn new(p: DeEsser) -> Self {
+    pub fn create(p: DeEsser) -> Self {
         let center = (p.low_freq * p.high_freq).sqrt();
         let q = center / (p.high_freq - p.low_freq).max(1.0);
         Self {
@@ -515,6 +642,20 @@ impl DeEsserFx {
             ratio: p.ratio.max(1.0),
             env: 0.0,
         }
+    }
+    fn add_spin(parent: &gtk::Box, label: &str, min: f64, max: f64, step: f64, param: String, send: ParamSender,) {
+        let row = gtk::Box::new(Orientation::Horizontal, 10);
+
+        row.append(&gtk::Label::new(Some(&tr(label))));
+
+        let spin = gtk::SpinButton::with_range(min, max, step);
+
+        spin.connect_value_changed(move |s| {
+            send(&param, s.value() as f32);
+        });
+
+        row.append(&spin);
+        parent.append(&row);
     }
 }
 
@@ -534,13 +675,31 @@ impl Effect for DeEsserFx {
             *s *= db_to_lin(gain_db);
         }
     }
-    fn new() -> Self {
-        Self::new(DeEsser::new(-20.0, SAMPLE_RATE))
-    }
-    fn configGUI(&self, send: ParamSender) -> gtk::Box{
-        gtk::Box::new(Orientation::Vertical, 0)
+
+    fn set_param(&mut self, p: String, v: f32) {
+        if p == "threshold" { self.threshold_db = v }
+        else if p == "ratio" { self.ratio = v }
+        else if p == "attack" { self.attack = v }
+        else if p == "release" { self.release = v }
     }
 
+    fn configGUI(&self, send: ParamSender) -> gtk::Box {
+        let de_esser_fx = gtk::Box::new(Orientation::Vertical, 10);
+
+        Self::add_spin(&de_esser_fx, &tr("Threshold (dB)"), -60.0, 0.0, 0.5, "threshold".to_string(), send.clone());
+
+        Self::add_spin(&de_esser_fx, &tr("Ratio (x:1)"), 1.0, 20.0, 0.5, "ratio".to_string(), send.clone());
+
+        Self::add_spin(&de_esser_fx, &tr("Attack (ms)"), 0.1, 200.0, 0.5, "attack".to_string(), send.clone());
+
+        Self::add_spin(&de_esser_fx, &tr("Release (ms)"), 5.0, 1000.0, 1.0, "release".to_string(), send.clone());
+
+        de_esser_fx
+    }
+
+    fn new() -> Self {
+        Self::create(DeEsser::new(-20.0, SAMPLE_RATE))
+    }
     fn name() -> &'static String {
         std::boxed::Box::leak(std::boxed::Box::new(tr("DeEsserFx")))
     }
