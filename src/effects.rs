@@ -599,29 +599,22 @@ impl MultibandFx {
         let expander = gtk::Expander::new(Some(&tr(typ)));
         expander.set_child(Some(&settings_box));
 
-        let (threshold, ratio, attack, release, makeup, gain) = match typ {
-            "low" => ("threshold_low", "ratio_low", "attack_low", "release_low", "makeup_gain_low", "band_gain_low",),
-            "mid" => ("threshold_mid", "ratio_mid", "attack_mid", "release_mid", "makeup_gain_mid", "band_gain_mid",),
-            "high" => ("threshold_high", "ratio_high", "attack_high", "release_high", "makeup_gain_high", "band_gain_high",),
-            _ => return expander,
-        };
+        Self::add_spin(&settings_box, &tr("Threshold (dB)"), -60.0, 0.0, 0.5, format!("threshold_{}", typ), send.clone());
 
-        Self::add_spin(&settings_box, &tr("Threshold (dB)"), -60.0, 0.0, 0.5, threshold, send.clone());
+        Self::add_spin(&settings_box, &tr("Ratio (x:1)"), 1.0, 20.0, 0.5, format!("ratio_{}", typ), send.clone());
 
-        Self::add_spin(&settings_box, &tr("Ratio (x:1)"), 1.0, 20.0, 0.5, ratio, send.clone());
+        Self::add_spin(&settings_box, &tr("Attack (ms)"), 0.1, 200.0, 0.5, format!("attack_{}", typ), send.clone());
 
-        Self::add_spin(&settings_box, &tr("Attack (ms)"), 0.1, 200.0, 0.5, attack, send.clone());
+        Self::add_spin(&settings_box, &tr("Release (ms)"), 5.0, 1000.0, 1.0, format!("release_{}", typ), send.clone());
 
-        Self::add_spin(&settings_box, &tr("Release (ms)"), 5.0, 1000.0, 1.0, release, send.clone());
+        Self::add_spin(&settings_box, &tr("Makeup Gain (dB)"), -12.0, 24.0, 1.0, format!("makeup_{}", typ), send.clone());
 
-        Self::add_spin(&settings_box, &tr("Makeup Gain (dB)"), -12.0, 24.0, 1.0, makeup, send.clone());
-
-        Self::add_spin(&settings_box, &tr("Band Gain (dB)"), -12.0, 12.0, 1.0, gain, send.clone());
+        Self::add_spin(&settings_box, &tr("Band Gain (dB)"), -12.0, 12.0, 1.0, format!("gain_{}", typ), send.clone());
 
         expander
     }
 
-    fn add_spin(parent: &gtk::Box, label: &str, min: f64, max: f64, step: f64, param: &'static str, send: ParamSender,) {
+    fn add_spin(parent: &gtk::Box, label: &str, min: f64, max: f64, step: f64, param: String, send: ParamSender,) {
         let row = gtk::Box::new(Orientation::Horizontal, 10);
 
         row.append(&gtk::Label::new(Some(&tr(label))));
@@ -629,7 +622,7 @@ impl MultibandFx {
         let spin = gtk::SpinButton::with_range(min, max, step);
 
         spin.connect_value_changed(move |s| {
-            send(param, s.value() as f32);
+            send(&param, s.value() as f32);
         });
 
         row.append(&spin);
