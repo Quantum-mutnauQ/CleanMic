@@ -16,7 +16,7 @@ pub enum AudioCommand {
     RemoveEffect(EffectId),
     MoveEffect { id: EffectId, new_index: usize },
     SetEffectEnabled { id: EffectId, enabled: bool },
-    SetParam { id: EffectId, param: &'static str, value: f32 },
+    SetParam { id: EffectId, param: String, value: f32 },
     SetChainEnabled(bool),
 }
 

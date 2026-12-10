@@ -9,14 +9,14 @@ pub const SAMPLE_RATE: u32 = 48_000;
 
 // ───────────────────────────── Trait & Kette ─────────────────────────────
 
-pub type ParamSender = std::rc::Rc<dyn Fn(&'static str, f32)>;
+pub type ParamSender = std::rc::Rc<dyn Fn(&str, f32)>;
 
 pub trait Effect: Send + 'static {
     fn process(&mut self, samples: &mut [f32]);
 
     fn configGUI(&self, send: ParamSender) -> gtk::Box;
 
-    fn set_param(&mut self, _param: &str, _value: f32) {}
+    fn set_param(&mut self, _param: String, _value: f32) {}
 
     fn new() -> Self
     where
@@ -100,7 +100,7 @@ impl EffectChain {
         }
     }
 
-    pub fn set_param(&mut self, id: EffectId, p: &str, v: f32) {
+    pub fn set_param(&mut self, id: EffectId, p: String, v: f32) {
         if let Some(s) = self.effects.iter_mut().find(|s| s.id == id) {
             s.fx.set_param(p, v);
         }
@@ -666,7 +666,7 @@ impl Effect for MultibandFx {
         Self::create(MultibandCompressor::three_band(-20.0, -20.0, -20.0), SAMPLE_RATE)
     }
 
-    fn set_param(&mut self, p: &str, v: f32) {
+    fn set_param(&mut self, p: String, v: f32) {
         if p == "low_mid" { }
     }
 
@@ -748,7 +748,7 @@ impl Effect for Gain {
         gain_db_box
     }
 
-    fn set_param(&mut self, p: &str, v: f32) {
+    fn set_param(&mut self, p: String, v: f32) {
         if p == "gain_db" { self.0 = db_to_lin(v); }
     }
 

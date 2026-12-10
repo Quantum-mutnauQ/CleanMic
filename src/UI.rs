@@ -485,7 +485,7 @@ pub fn on_activate(app: &gtk::Application, auto_start: bool) {
 fn make_sender(id: EffectId, tx: &Rc<pw::channel::Sender<AudioCommand>>) -> ParamSender {
     let tx = tx.clone();
     Rc::new(move |param, value| {
-        let _ = tx.send(AudioCommand::SetParam { id, param, value });
+        let _ = tx.send(AudioCommand::SetParam { id, param: param.to_string(), value });
     })
 }
 
@@ -500,12 +500,7 @@ fn count_rows(list: &gtk::ListBox) -> i32 {
 }
 
 fn add_effect_row(list: &gtk::ListBox, id: EffectId, name: &str, config_gui: gtk::Box, tx: Rc<pw::channel::Sender<AudioCommand>>,) {
-    let send: ParamSender = {
-        let tx = tx.clone();
-        Rc::new(move |param, value| {
-            let _ = tx.send(AudioCommand::SetParam { id, param, value });
-        })
-    };
+    let send: ParamSender = make_sender(id, &tx);
 
     let (settings, check_button, up, down, remove) = effectTemplateGUI(name.to_string(), &config_gui);
 
