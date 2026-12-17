@@ -7,6 +7,23 @@ use std::boxed::Box as HeapBox;
 
 pub const SAMPLE_RATE: u32 = 48_000;
 
+// ───────────────────────────── Hilfs funktion ─────────────────────────────
+
+fn add_spin(parent: &gtk::Box, label: &str, min: f64, max: f64, step: f64, value: f64, param: impl Into<String>, send: ParamSender, ) {
+    let param = param.into();
+    let row = gtk::Box::new(Orientation::Horizontal, 10);
+    row.append(&gtk::Label::new(Some(label)));
+
+    let spin = gtk::SpinButton::with_range(min, max, step);
+    spin.set_value(value);
+    spin.connect_value_changed(move |s| {
+        send(&param, s.value() as f32);
+    });
+
+    row.append(&spin);
+    parent.append(&row);
+}
+
 // ───────────────────────────── Trait & Kette ─────────────────────────────
 
 pub type ParamSender = std::rc::Rc<dyn Fn(&str, f32)>;
@@ -530,21 +547,6 @@ impl GateFx {
 
         x * self.gain
     }
-
-    fn add_spin(parent: &gtk::Box, label: &str, min: f64, max: f64, step: f64, param: String, send: ParamSender,) {
-        let row = gtk::Box::new(Orientation::Horizontal, 10);
-
-        row.append(&gtk::Label::new(Some(&tr(label))));
-
-        let spin = gtk::SpinButton::with_range(min, max, step);
-
-        spin.connect_value_changed(move |s| {
-            send(&param, s.value() as f32);
-        });
-
-        row.append(&spin);
-        parent.append(&row);
-    }
 }
 
 impl Effect for GateFx {
@@ -591,17 +593,17 @@ impl Effect for GateFx {
     fn configGUI(&self, send: ParamSender) -> gtk::Box {
         let gate_fx = gtk::Box::new(Orientation::Vertical, 10);
 
-        Self::add_spin(&gate_fx, &tr("Threshold (dB)"), -60.0, 0.0, 0.5, "threshold".to_string(), send.clone());
+        add_spin(&gate_fx, &tr("Threshold (dB)"), -60.0, 0.0, 0.5, -50.0,"threshold".to_string(), send.clone());
 
-        Self::add_spin(&gate_fx, &tr("Range (dB)"), -100.0, 0.0, 1.0, "range".to_string(), send.clone());
+        add_spin(&gate_fx, &tr("Range (dB)"), -100.0, 0.0, 1.0, -60.0, "range".to_string(), send.clone());
 
-        Self::add_spin(&gate_fx, &tr("Attack (ms)"), 0.1, 200.0, 0.5, "attack".to_string(), send.clone());
+        add_spin(&gate_fx, &tr("Attack (ms)"), 0.1, 200.0, 0.5, 1.0, "attack".to_string(), send.clone());
 
-        Self::add_spin(&gate_fx, &tr("Hold (ms)"), 0.0, 1000.0, 1.0, "hold".to_string(), send.clone());
+        add_spin(&gate_fx, &tr("Hold (ms)"), 0.0, 1000.0, 1.0, 50.0, "hold".to_string(), send.clone());
 
-        Self::add_spin(&gate_fx, &tr("Release (ms)"), 5.0, 1000.0, 1.0, "release".to_string(), send.clone());
+        add_spin(&gate_fx, &tr("Release (ms)"), 5.0, 1000.0, 1.0, 150.0, "release".to_string(), send.clone());
 
-        Self::add_spin(&gate_fx, &tr("Hysteresis (dB)"), 0.0, 30.0, 0.5, "hysteresis".to_string(), send.clone());
+        add_spin(&gate_fx, &tr("Hysteresis (dB)"), 0.0, 30.0, 0.5, 5.0, "hysteresis".to_string(), send.clone());
 
         gate_fx
     }
@@ -643,20 +645,6 @@ impl DeEsserFx {
             env: 0.0,
         }
     }
-    fn add_spin(parent: &gtk::Box, label: &str, min: f64, max: f64, step: f64, param: String, send: ParamSender,) {
-        let row = gtk::Box::new(Orientation::Horizontal, 10);
-
-        row.append(&gtk::Label::new(Some(&tr(label))));
-
-        let spin = gtk::SpinButton::with_range(min, max, step);
-
-        spin.connect_value_changed(move |s| {
-            send(&param, s.value() as f32);
-        });
-
-        row.append(&spin);
-        parent.append(&row);
-    }
 }
 
 impl Effect for DeEsserFx {
@@ -686,13 +674,13 @@ impl Effect for DeEsserFx {
     fn configGUI(&self, send: ParamSender) -> gtk::Box {
         let de_esser_fx = gtk::Box::new(Orientation::Vertical, 10);
 
-        Self::add_spin(&de_esser_fx, &tr("Threshold (dB)"), -60.0, 0.0, 0.5, "threshold".to_string(), send.clone());
+        add_spin(&de_esser_fx, &tr("Threshold (dB)"), -60.0, 0.0, 0.5, -20.0, "threshold".to_string(), send.clone());
 
-        Self::add_spin(&de_esser_fx, &tr("Ratio (x:1)"), 1.0, 20.0, 0.5, "ratio".to_string(), send.clone());
+        add_spin(&de_esser_fx, &tr("Ratio (x:1)"), 1.0, 20.0, 0.5, 4.0, "ratio".to_string(), send.clone());
 
-        Self::add_spin(&de_esser_fx, &tr("Attack (ms)"), 0.1, 200.0, 0.5, "attack".to_string(), send.clone());
+        add_spin(&de_esser_fx, &tr("Attack (ms)"), 0.1, 200.0, 0.5, 1.0, "attack".to_string(), send.clone());
 
-        Self::add_spin(&de_esser_fx, &tr("Release (ms)"), 5.0, 1000.0, 1.0, "release".to_string(), send.clone());
+        add_spin(&de_esser_fx, &tr("Release (ms)"), 5.0, 1000.0, 1.0, 50.0, "release".to_string(), send.clone());
 
         de_esser_fx
     }
@@ -758,34 +746,19 @@ impl MultibandFx {
         let expander = gtk::Expander::new(Some(&tr(typ)));
         expander.set_child(Some(&settings_box));
 
-        Self::add_spin(&settings_box, &tr("Threshold (dB)"), -60.0, 0.0, 0.5, format!("threshold_{}", typ), send.clone());
+        add_spin(&settings_box, &tr("Threshold (dB)"), -60.0, 0.0, 0.5, -20.0, format!("threshold_{}", typ), send.clone());
 
-        Self::add_spin(&settings_box, &tr("Ratio (x:1)"), 1.0, 20.0, 0.5, format!("ratio_{}", typ), send.clone());
+        add_spin(&settings_box, &tr("Ratio (x:1)"), 1.0, 20.0, 0.5, 3.0, format!("ratio_{}", typ), send.clone());
 
-        Self::add_spin(&settings_box, &tr("Attack (ms)"), 0.1, 200.0, 0.5, format!("attack_{}", typ), send.clone());
+        add_spin(&settings_box, &tr("Attack (ms)"), 0.1, 200.0, 0.5, 10.0, format!("attack_{}", typ), send.clone());
 
-        Self::add_spin(&settings_box, &tr("Release (ms)"), 5.0, 1000.0, 1.0, format!("release_{}", typ), send.clone());
+        add_spin(&settings_box, &tr("Release (ms)"), 5.0, 1000.0, 1.0, 100.0, format!("release_{}", typ), send.clone());
 
-        Self::add_spin(&settings_box, &tr("Makeup Gain (dB)"), -12.0, 24.0, 1.0, format!("makeup_{}", typ), send.clone());
+        add_spin(&settings_box, &tr("Makeup Gain (dB)"), -12.0, 24.0, 1.0, 0.0, format!("makeup_{}", typ), send.clone());
 
-        Self::add_spin(&settings_box, &tr("Band Gain (dB)"), -12.0, 12.0, 1.0, format!("gain_{}", typ), send.clone());
+        add_spin(&settings_box, &tr("Band Gain (dB)"), -12.0, 12.0, 1.0, 0.0, format!("gain_{}", typ), send.clone());
 
         expander
-    }
-
-    fn add_spin(parent: &gtk::Box, label: &str, min: f64, max: f64, step: f64, param: String, send: ParamSender,) {
-        let row = gtk::Box::new(Orientation::Horizontal, 10);
-
-        row.append(&gtk::Label::new(Some(&tr(label))));
-
-        let spin = gtk::SpinButton::with_range(min, max, step);
-
-        spin.connect_value_changed(move |s| {
-            send(&param, s.value() as f32);
-        });
-
-        row.append(&spin);
-        parent.append(&row);
     }
 }
 
@@ -890,12 +863,7 @@ impl Effect for Gain {
     fn configGUI(&self, send: ParamSender) -> gtk::Box{
         let gain_db_box = gtk::Box::new(Orientation::Horizontal, 10);
 
-        let gain_db_label = gtk::Label::new(Some(&tr("Gain (db): ")));
-        gain_db_box.append(&gain_db_label);
-
-        let gain_db_spin = gtk::SpinButton::with_range(-40.0, 40.0, 0.5);
-        gain_db_spin.connect_value_changed(move |s| send("gain_db", s.value() as f32));
-        gain_db_box.append(&gain_db_spin);
+        add_spin(&gain_db_box, &tr("Gain (db): "), -40.0, 40.0, 0.5, 0.0, "gain_db", send);
 
         gain_db_box
     }
