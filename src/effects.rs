@@ -104,6 +104,12 @@ pub fn available_effects() -> Vec<EffectDescriptor> {
             category: GateFx::category(),
             constructor: || HeapBox::new(GateFx::new()),
         },
+        EffectDescriptor {
+            name: ExpanderFx::name(),
+            description: ExpanderFx::description(),
+            category: ExpanderFx::category(),
+            constructor: || HeapBox::new(ExpanderFx::new()),
+        },
     ]
 }
 
@@ -359,17 +365,19 @@ impl Effect for CompressorFx {
 
 pub struct ExpanderFx {
     p: Expander,
+    sr: u32,
     attack: f32,
     release: f32,
     env: f32,
 }
 
 impl ExpanderFx {
-    pub fn new(p: Expander, sr: u32) -> Self {
+    pub fn create(p: Expander, sr: u32) -> Self {
         Self {
             attack: time_coeff(p.attack_ms, sr),
             release: time_coeff(p.release_ms, sr),
             env: 0.0,
+            sr,
             p,
         }
     }
@@ -389,11 +397,43 @@ impl Effect for ExpanderFx {
             *s *= db_to_lin(self.env);
         }
     }
+
+    fn set_param(&mut self, p: String, v: f32) {
+        match p.as_str() {
+            "threshold" => self.p.threshold_db = v,
+            "ratio"     => self.p.ratio = v.max(1.0),
+            "attack"    => {
+                self.p.attack_ms = v;
+                self.attack = time_coeff(v, self.sr);
+            }
+            "release"   => {
+                self.p.release_ms = v;
+                self.release = time_coeff(v, self.sr);
+            }
+            "range"     => self.p.range_db = v.min(0.0),
+            _ => {}
+        }
+    }
+
+
+    
     fn new() -> Self {
-        Self::new(Expander::new(-40.0, 2.0, 5.0, 100.0), SAMPLE_RATE)
+        Self::create(Expander::new(-40.0, 2.0, 5.0, 100.0), SAMPLE_RATE)
     }
     fn configGUI(&self, send: ParamSender) -> gtk::Box{
-        gtk::Box::new(Orientation::Vertical, 0)
+        let expander_fx = gtk::Box::new(Orientation::Vertical, 10);
+
+        add_spin(&expander_fx, &tr("Threshold (dB)"), -80.0, 0.0, 0.5, -40.0, "threshold", send.clone());
+
+        add_spin(&expander_fx, &tr("Ratio (x:1)"), 1.0, 10.0, 0.1, 2.0, "ratio", send.clone());
+
+        add_spin(&expander_fx, &tr("Attack (ms)"), 0.1, 100.0, 0.5, 5.0, "attack", send.clone());
+
+        add_spin(&expander_fx, &tr("Release (ms)"), 5.0, 1000.0, 1.0, 100.0, "release", send.clone());
+
+        add_spin(&expander_fx, &tr("Range (dB)"), -80.0, 0.0, 1.0, -40.0, "range", send.clone());
+
+        expander_fx
     }
 
     fn name() -> &'static String {
@@ -884,3 +924,4 @@ impl Effect for Gain {
         std::boxed::Box::leak(std::boxed::Box::new(tr("Dynamics")))
     }
 }
+
