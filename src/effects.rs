@@ -110,6 +110,12 @@ pub fn available_effects() -> Vec<EffectDescriptor> {
             category: ExpanderFx::category(),
             constructor: || HeapBox::new(ExpanderFx::new()),
         },
+        EffectDescriptor {
+            name: CompressorFx::name(),
+            description: CompressorFx::description(),
+            category: CompressorFx::category(),
+            constructor: || HeapBox::new(CompressorFx::new()),
+        },
     ]
 }
 
@@ -306,7 +312,7 @@ pub struct CompressorFx {
 }
 
 impl CompressorFx {
-    pub fn new(p: Compressor, sr: u32) -> Self {
+    pub fn create(p: Compressor, sr: u32) -> Self {
         Self {
             attack: time_coeff(p.attack_ms, sr),
             release: time_coeff(p.release_ms, sr),
@@ -317,7 +323,7 @@ impl CompressorFx {
     }
 
     pub fn limiter(threshold_db: f32, release_ms: f32, sr: u32) -> Self {
-        Self::new(Compressor::new(threshold_db, 1000.0, 0.01, release_ms), sr)
+        Self::create(Compressor::new(threshold_db, 1000.0, 0.01, release_ms), sr)
     }
 
     #[inline]
@@ -342,11 +348,58 @@ impl Effect for CompressorFx {
     fn new() -> Self {
         let mut p = Compressor::new(-18.0, 4.0, 10.0, 100.0);
         p.knee_db = 6.0;
-        Self::new(p, SAMPLE_RATE)
+        Self::create(p, SAMPLE_RATE)
+    }
+
+    fn set_param(&mut self, p: String, v: f32) {
+        match p.as_str() {
+            "threshold" => {
+                self.p.threshold_db = v.clamp(-60.0, 0.0);
+            }
+
+            "ratio" => {
+                self.p.ratio = v.clamp(1.0, 20.0);
+            }
+
+            "attack" => {
+                self.p.attack_ms = v.clamp(0.1, 200.0);
+                self.attack = time_coeff(self.p.attack_ms, SAMPLE_RATE);
+            }
+
+            "release" => {
+                self.p.release_ms = v.clamp(10.0, 1000.0);
+                self.release = time_coeff(self.p.release_ms, SAMPLE_RATE);
+            }
+
+            "knee" => {
+                self.p.knee_db = v.clamp(0.0, 24.0);
+            }
+
+            "makeup_gain" => {
+                self.p.makeup_gain_db = v.clamp(-12.0, 24.0);
+                self.makeup = db_to_lin(self.p.makeup_gain_db);
+            }
+
+            _ => {}
+        }
     }
 
     fn configGUI(&self, send: ParamSender) -> gtk::Box{
-        gtk::Box::new(Orientation::Vertical, 0)
+        let expander_fx = gtk::Box::new(Orientation::Vertical, 10);
+
+        add_spin(&expander_fx, &tr("Threshold (dB)"), -60.0, 0.0, 0.5, -18.0, "threshold", send.clone());
+
+        add_spin(&expander_fx, &tr("Ratio (:1)"), 1.0, 20.0, 0.1, 4.0, "ratio", send.clone());
+
+        add_spin(&expander_fx, &tr("Attack (ms)"), 0.1, 200.0, 0.1, 10.0, "attack", send.clone());
+
+        add_spin( &expander_fx, &tr("Release (ms)"), 10.0, 1000.0, 1.0, 100.0, "release", send.clone());
+
+        add_spin( &expander_fx, &tr("Knee (dB)"), 0.0, 24.0, 0.5, 6.0, "knee", send.clone());
+
+        add_spin(&expander_fx, &tr("Makeup Gain (dB)"), -12.0, 24.0, 0.5, 0.0, "makeup_gain", send.clone());
+
+        expander_fx
     }
     fn name() -> &'static String {
         std::boxed::Box::leak(std::boxed::Box::new(tr("CompressorFx")))
@@ -768,7 +821,7 @@ impl MultibandFx {
                     }
                     _ => None,
                 };
-                let comp = CompressorFx::new(
+                let comp = CompressorFx::create(
                     Compressor::new(b.threshold_db, b.ratio, b.attack_ms, b.release_ms)
                         .with_makeup(b.makeup_gain_db),
                     sr,
