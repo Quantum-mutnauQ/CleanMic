@@ -9,7 +9,7 @@ pub const SAMPLE_RATE: u32 = 48_000;
 
 // ───────────────────────────── Hilfs funktion ─────────────────────────────
 
-fn add_spin(parent: &gtk::Box, label: &str, min: f64, max: f64, step: f64, value: f64, param: impl Into<String>, send: ParamSender, ) {
+fn add_spin(parent: &gtk::Box, label: &str, min: f64, max: f64, step: f64, value: f64, param: impl Into<String>, send: ParamSender, ) -> gtk::Box{
     let param = param.into();
     let row = gtk::Box::new(Orientation::Horizontal, 10);
     row.append(&gtk::Label::new(Some(label)));
@@ -22,6 +22,8 @@ fn add_spin(parent: &gtk::Box, label: &str, min: f64, max: f64, step: f64, value
 
     row.append(&spin);
     parent.append(&row);
+
+    row
 }
 
 // ───────────────────────────── Trait & Kette ─────────────────────────────
@@ -115,6 +117,12 @@ pub fn available_effects() -> Vec<EffectDescriptor> {
             description: CompressorFx::description(),
             category: CompressorFx::category(),
             constructor: || HeapBox::new(CompressorFx::new()),
+        },
+        EffectDescriptor {
+            name: FilterFx::name(),
+            description: FilterFx::description(),
+            category: FilterFx::category(),
+            constructor: || HeapBox::new(FilterFx::new()),
         },
     ]
 }
@@ -234,6 +242,14 @@ pub struct Filter {
 }
 
 impl Filter {
+    fn process(&mut self, samples: &mut [f32]) {
+        for s in samples.iter_mut() {
+            *s = self.sections.iter_mut().fold(*s, |v, sec| sec.tick(v));
+        }
+    }
+}
+
+impl Filter {
     pub fn from_sections(sections: impl IntoIterator<Item = BiquadFilter>) -> Self {
         Self { sections: sections.into_iter().map(Biquad::new).collect() }
     }
@@ -271,21 +287,86 @@ impl Filter {
     }
 }
 
-impl Effect for Filter {
-    fn process(&mut self, samples: &mut [f32]) {
-        for s in samples.iter_mut() {
-            let mut v = *s;
-            for sec in &mut self.sections {
-                v = sec.tick(v);
-            }
-            *s = v;
+pub struct FilterFx {
+    filter: Filter,
+    kind: u32,
+    hz: f32,
+    order: usize,
+    q: f32,
+    gain_db: f32,
+}
+
+impl FilterFx {
+    fn rebuild(&mut self) {
+        let (hz, q, g, sr) = (self.hz, self.q, self.gain_db, SAMPLE_RATE);
+        let mut new = match self.kind {
+            0 => Filter::highpass(self.order, hz, sr),
+            1 => Filter::lowpass(self.order, hz, sr),
+            2 => Filter::notch(hz, q, sr),
+            3 => Filter::peaking(hz, q, g, sr),
+            4 => Filter::low_shelf(hz, g, sr),
+            _ => Filter::high_shelf(hz, g, sr),
+        };
+        for (n, o) in new.sections.iter_mut().zip(&self.filter.sections) {
+            n.z1 = o.z1;
+            n.z2 = o.z2;
+        }
+        self.filter = new;
+    }
+}
+
+impl Effect for FilterFx {
+    fn new() -> Self {
+        Self {
+            filter: Filter::highpass(2, 80.0, SAMPLE_RATE),
+            kind: 0,
+            hz: 80.0,
+            order: 2,
+            q: 1.0,
+            gain_db: 0.0,
         }
     }
-    fn new() -> Self {
-        Self::highpass(2, 80.0, SAMPLE_RATE)
+
+    fn process(&mut self, samples: &mut [f32]) {
+        self.filter.process(samples);
     }
-    fn configGUI(&self, send: ParamSender) -> gtk::Box{
-        gtk::Box::new(Orientation::Vertical, 0)
+
+    fn set_param(&mut self, p: String, v: f32) {
+        match p.as_str() {
+            "kind" => self.kind = v as u32, // Index vom Selector
+            "frequency" => self.hz = v.clamp(20.0, 20_000.0),
+            "order" => self.order = v.clamp(2.0, 8.0) as usize,
+            "q" => self.q = v.clamp(0.1, 30.0),
+            "gain" => self.gain_db = v.clamp(-24.0, 24.0),
+            _ => return,
+        }
+        self.rebuild();
+    }
+
+    fn configGUI(&self, send: ParamSender) -> gtk::Box {
+        let expander_fx = gtk::Box::new(Orientation::Vertical, 10);
+
+        let names = [tr("Highpass"), tr("Lowpass"), tr("Notch"), tr("Peaking"), tr("Low Shelf"), tr("High Shelf")];
+        let refs: Vec<&str> = names.iter().map(|s| s.as_str()).collect();
+        let selector = gtk::DropDown::from_strings(&refs);
+        expander_fx.append(&selector);
+
+        let frequency = add_spin(&expander_fx, &tr("Frequency (Hz)"), 20.0, 20000.0, 1.0, 80.0, "frequency", send.clone());
+        let order = add_spin(&expander_fx, &tr("Order"), 2.0, 8.0, 2.0, 2.0, "order", send.clone());
+        let q = add_spin(&expander_fx, &tr("Q"), 0.1, 30.0, 0.1, 1.0, "q", send.clone());
+        let gain = add_spin(&expander_fx, &tr("Gain (dB)"), -24.0, 24.0, 0.5, 0.0, "gain", send.clone());
+
+        selector.connect_selected_notify(move |d|{
+            let kind = d.selected();
+            send("kind", kind as f32);
+
+            order.set_visible(matches!(kind, 0 | 1));   // Hochpass, Tiefpass
+            q.set_visible(matches!(kind, 2 | 3));       // Notch, Peaking
+            gain.set_visible(matches!(kind, 3 | 4 | 5)); // Peaking, Shelfs
+
+        });
+
+        expander_fx
     }
 
     fn name() -> &'static String {
@@ -297,10 +378,9 @@ impl Effect for Filter {
     }
 
     fn category() -> &'static String {
-       std::boxed::Box::leak(std::boxed::Box::new(tr("")))
+        std::boxed::Box::leak(std::boxed::Box::new(tr("")))
     }
 }
-
 // ───────────────────────────── Kompressor / Limiter ─────────────────────────────
 
 pub struct CompressorFx {
