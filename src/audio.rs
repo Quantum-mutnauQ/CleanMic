@@ -2,7 +2,6 @@ use pipewire as pw;
 use pw::{properties::properties, spa, stream::{StreamFlags, StreamRc}};
 use pw::types::ObjectType;
 use crate::i18n::tr;
-use std::process::Command;
 use std::{cell::RefCell, collections::VecDeque, rc::Rc, sync::{Arc, Mutex}};
 use crate::effects::EffectChain;
 use crate::effects::*;
@@ -18,6 +17,7 @@ pub enum AudioCommand {
     SetEffectEnabled { id: EffectId, enabled: bool },
     SetParam { id: EffectId, param: String, value: f32 },
     SetChainEnabled(bool),
+    SetDefaultSourse(String),
 }
 
 pub struct Microphone {
@@ -62,9 +62,24 @@ fn run(tx: async_channel::Sender<AudioEvent>, cmd_rx: pw::channel::Receiver<Audi
     let tx_add = tx.clone();
     let tx_rm = tx.clone();
 
+    let metadata: Rc<RefCell<Option<pw::metadata::Metadata>>> = Default::default();
+    let metadata_reg = metadata.clone();
+    let registry_weak = registry.downgrade();
+
     let _listener = registry
         .add_listener_local()
         .global(move |global| {
+            if global.type_ == ObjectType::Metadata {
+                if global.props.and_then(|p| p.get("metadata.name")) == Some("default") {
+                    if let Some(registry) = registry_weak.upgrade() {
+                        match registry.bind::<pw::metadata::Metadata, _>(global) {
+                            Ok(m) => *metadata_reg.borrow_mut() = Some(m),
+                            Err(e) => eprintln!("Metadata bind fehlgeschlagen: {e}"),
+                        }
+                    }
+                }
+                return;
+            }
             if global.type_ != ObjectType::Node {
                 return;
             }
@@ -126,14 +141,18 @@ fn run(tx: async_channel::Sender<AudioEvent>, cmd_rx: pw::channel::Receiver<Audi
             AudioCommand::SetEffectEnabled { id, enabled } => chain.lock().unwrap().set_slot_enabled(id, enabled),
             AudioCommand::SetParam { id, param, value } => chain.lock().unwrap().set_param(id, param, value),
             AudioCommand::SetChainEnabled(on) => chain.lock().unwrap().set_enabled(on),
+            AudioCommand::SetDefaultSourse(name) => {
+                if let Some(m) = metadata.borrow().as_ref() {
+                    let value = format!(r#"{{"name":"{name}"}}"#);
+                    m.set_property(0, "default.configured.audio.source", Some("Spa:String:JSON"), Some(&value));
+                } else {
+                    eprintln!("Kein default-Metadata gefunden");
+                }
+            }
         }
     });
     mainloop.run();
     Ok(())
-}
-
-pub fn set_default_source(name: &str) -> bool {
-    Command::new("pactl").args(["set-default-source", name]).status() .map(|s| s.success()).unwrap_or(false)
 }
 
 fn create_virtual_mic(core: &pw::core::CoreRc, buf: SharedBuf) -> Result<StreamPair, Box<dyn std::error::Error>>{

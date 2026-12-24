@@ -337,7 +337,7 @@ pub fn on_activate(app: &gtk::Application, auto_start: bool) {
                      }
                      VirtualMicReady => {
                          if default_input.is_active() {
-                             crate::audio::set_default_source(crate::audio::VIRTUAL_MIC_NAME);
+                             let _ = cmd_tx.send(AudioCommand::SetDefaultSourse(crate::audio::VIRTUAL_MIC_NAME.to_string()));
                          }
                      }
                  }
