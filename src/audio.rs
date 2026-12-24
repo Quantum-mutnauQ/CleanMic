@@ -5,6 +5,7 @@ use crate::i18n::tr;
 use std::{cell::RefCell, collections::VecDeque, rc::Rc, sync::{Arc, Mutex}};
 use crate::effects::EffectChain;
 use crate::effects::*;
+use crate::mic_volume::{Globals, MicControl};
 
 type SharedBuf = Arc<Mutex<VecDeque<f32>>>;
 type StreamPair = (StreamRc, pw::stream::StreamListener<()>);
@@ -18,6 +19,7 @@ pub enum AudioCommand {
     SetParam { id: EffectId, param: String, value: f32 },
     SetChainEnabled(bool),
     SetDefaultSourse(String),
+    SetMicVolume(f64)
 }
 
 pub struct Microphone {
@@ -31,6 +33,7 @@ pub enum AudioEvent {
     MicAdded(Microphone),
     MicRemoved(u32),
     VirtualMicReady,
+    UpdateMicVolume(f64),
 }
 
 pub const VIRTUAL_MIC_NAME: &str = "cleanmic_virtual";
@@ -66,6 +69,10 @@ fn run(tx: async_channel::Sender<AudioEvent>, cmd_rx: pw::channel::Receiver<Audi
     let metadata_reg = metadata.clone();
     let registry_weak = registry.downgrade();
 
+    let nodes: Globals<String> = Default::default();
+    let devices: Globals<u32> = Default::default();
+    let (nodes_reg, devices_reg) = (nodes.clone(), devices.clone());
+
     let _listener = registry
         .add_listener_local()
         .global(move |global| {
@@ -80,6 +87,10 @@ fn run(tx: async_channel::Sender<AudioEvent>, cmd_rx: pw::channel::Receiver<Audi
                 }
                 return;
             }
+            if global.type_ == ObjectType::Device {
+                devices_reg.borrow_mut().insert(global.id, global.to_owned());
+                return;
+            }
             if global.type_ != ObjectType::Node {
                 return;
             }
@@ -92,6 +103,8 @@ fn run(tx: async_channel::Sender<AudioEvent>, cmd_rx: pw::channel::Receiver<Audi
 
             let name = props.get("node.name").unwrap_or("").to_string();
             let description = props.get("node.description").unwrap_or(&name).to_string();
+
+            nodes_reg.borrow_mut().insert(name.clone(), global.to_owned());
 
             if name == VIRTUAL_MIC_NAME {
                 let _ = tx_add.send_blocking(AudioEvent::VirtualMicReady);
@@ -121,6 +134,9 @@ fn run(tx: async_channel::Sender<AudioEvent>, cmd_rx: pw::channel::Receiver<Audi
         let capture = capture.clone();
         let buf = buf.clone();
         let chain = chain.clone();
+        let registry = registry.clone();
+        let tx = tx.clone();
+        let mic: Rc<RefCell<Option<MicControl>>> = Default::default();
         move |cmd| match cmd {
             AudioCommand::SelectMic(name) => {
                 if name == VIRTUAL_MIC_NAME || name.starts_with("cleanmic") {
@@ -128,6 +144,10 @@ fn run(tx: async_channel::Sender<AudioEvent>, cmd_rx: pw::channel::Receiver<Audi
                     return;
                 }
                 eprintln!("SelectMic: {name}");
+                let tx = tx.clone();
+                *mic.borrow_mut() = MicControl::new(&registry, &name, &nodes, &devices, move |v| {
+                    let _ = tx.send_blocking(AudioEvent::UpdateMicVolume(v));
+                });
                 *capture.borrow_mut() = None;
                 buf.lock().unwrap().clear();
                 match create_capture(&core, &name, buf.clone(), chain.clone()) {
@@ -148,6 +168,11 @@ fn run(tx: async_channel::Sender<AudioEvent>, cmd_rx: pw::channel::Receiver<Audi
                 } else {
                     eprintln!("Kein default-Metadata gefunden");
                 }
+            }
+            AudioCommand::SetMicVolume(vulume) =>{
+                if let Some(m) = mic.borrow().as_ref() {
+                    m.set_volume(vulume);
+                }        
             }
         }
     });

@@ -301,6 +301,15 @@ pub fn on_activate(app: &gtk::Application, auto_start: bool) {
 
      let next_id = Rc::new(Cell::new(0u64));
 
+
+     let gain_handler = mic_gain_spinner.connect_value_changed({
+         let cmd_tx = cmd_tx.clone();
+            move |spinner| {
+                let gain = spinner.value();
+                let _ = cmd_tx.send(AudioCommand::SetMicVolume(gain));
+            }
+        });
+
      glib::spawn_future_local({
          let blocking_box = blocking_box.clone();
          let error_label = error_label.clone();
@@ -308,6 +317,7 @@ pub fn on_activate(app: &gtk::Application, auto_start: bool) {
          let mics = mics.clone();
          let cmd_tx=cmd_tx.clone();
          let input_dropdown=input_dropdown.clone();
+         let mic_gain_spinner = mic_gain_spinner.clone();
          async move {
              use crate::audio::AudioEvent::*;
              while let Ok(ev) = audio_rx.recv().await {
@@ -340,6 +350,11 @@ pub fn on_activate(app: &gtk::Application, auto_start: bool) {
                              let _ = cmd_tx.send(AudioCommand::SetDefaultSourse(crate::audio::VIRTUAL_MIC_NAME.to_string()));
                          }
                      }
+                    UpdateMicVolume(volume) => {
+                        mic_gain_spinner.block_signal(&gain_handler);
+                        mic_gain_spinner.set_value(volume.round());
+                        mic_gain_spinner.unblock_signal(&gain_handler);
+                    }
                  }
              }
          }
@@ -354,11 +369,6 @@ pub fn on_activate(app: &gtk::Application, auto_start: bool) {
                  let _ = cmd_tx.send(AudioCommand::SelectMic(m.name.clone()));
              }
          }
-     });
-
-     mic_gain_spinner.connect_value_changed(|spinner| {
-         let gain = spinner.value_as_int();
-         println!("Neuer Mic Gain: {}", gain);
      });
 
      let window_transient = window.clone();

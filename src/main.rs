@@ -4,6 +4,7 @@ mod config;
 mod tray;
 mod audio;
 mod effects;
+mod mic_volume;
 
 use UI::on_activate;
 use config::build_config_path;
