@@ -277,14 +277,6 @@ impl Filter {
     pub fn high_shelf(hz: f32, gain_db: f32, sr: u32) -> Self {
         Self::from_sections([BiquadFilter::high_shelf(hz, gain_db, sr)])
     }
-
-    pub fn parametric(eq: ParametricEq) -> Self {
-        Self::from_sections(eq.bands)
-    }
-
-    pub fn graphic_eq(gains_db: &[f32], n_bands: usize, sr: u32) -> Option<Self> {
-        ParametricEq::graphic_eq(gains_db, n_bands, sr).ok().map(Self::parametric)
-    }
 }
 
 pub struct FilterFx {
@@ -400,10 +392,6 @@ impl CompressorFx {
             env: 0.0,
             p,
         }
-    }
-
-    pub fn limiter(threshold_db: f32, release_ms: f32, sr: u32) -> Self {
-        Self::create(Compressor::new(threshold_db, 1000.0, 0.01, release_ms), sr)
     }
 
     #[inline]
@@ -1018,9 +1006,7 @@ impl Effect for MultibandFx {
 pub struct Gain(f32);
 
 impl Gain {
-    pub fn db(db: f32) -> Self {
-        Self(db_to_lin(db))
-    }
+
 }
 
 impl Effect for Gain {

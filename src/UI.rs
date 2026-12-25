@@ -1,6 +1,6 @@
 use crate::i18n::tr;
 use crate::config::{save_settings, load_settings};
-use crate::effects::{available_effects, EffectId, Effect, ParamSender};
+use crate::effects::{available_effects, EffectId, ParamSender};
 use crate::audio::AudioCommand;
 use std::rc::Rc;
 use std::cell::Cell;
