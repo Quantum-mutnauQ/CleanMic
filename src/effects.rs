@@ -4,6 +4,7 @@ use std::f32::consts::FRAC_1_SQRT_2;
 use gtk::prelude::*;
 use gtk::*;
 use std::boxed::Box as HeapBox;
+use std::collections::VecDeque;
 
 pub const SAMPLE_RATE: u32 = 48_000;
 
@@ -123,6 +124,12 @@ pub fn available_effects() -> Vec<EffectDescriptor> {
             description: FilterFx::description(),
             category: FilterFx::category(),
             constructor: || HeapBox::new(FilterFx::new()),
+        },
+        EffectDescriptor {
+            name: LimiterFx::name(),
+            description: LimiterFx::description(),
+            category: LimiterFx::category(),
+            constructor: || HeapBox::new(LimiterFx::new()),
         },
     ]
 }
@@ -1044,3 +1051,154 @@ impl Effect for Gain {
     }
 }
 
+// ───────────────────────────── Limiter ─────────────────────────────
+
+pub struct LimiterFx {
+    limit: f32,
+    attack_ms: f32,
+    release: f32,
+    asc: bool,
+    asc_level: f32,
+    normalize: bool,
+
+    delay: VecDeque<f32>,
+    minima: VecDeque<(u64, f32)>,
+    window: VecDeque<f32>,
+    sum: f64,
+    index: u64,
+    env: f32,
+    average: f32,
+}
+
+impl LimiterFx {
+    pub fn create() -> Self {
+        let mut fx = Self {
+            limit: 1.0,
+            attack_ms: 1.0,
+            release: time_coeff(50.0, SAMPLE_RATE),
+            asc: true,
+            asc_level: 0.5,
+            normalize: true,
+            delay: VecDeque::new(),
+            minima: VecDeque::new(),
+            window: VecDeque::new(),
+            sum: 0.0,
+            index: 0,
+            env: 1.0,
+            average: 1.0,
+        };
+        fx.reset();
+        fx
+    }
+
+    fn reset(&mut self) {
+        let n = (self.attack_ms * SAMPLE_RATE as f32 / 1000.0).max(1.0) as usize;
+        self.delay = std::iter::repeat(0.0).take(n - 1).collect();
+        self.window = std::iter::repeat(1.0).take(n).collect();
+        self.minima.clear();
+        self.sum = n as f64;
+        self.env = 1.0;
+        self.average = 1.0;
+    }
+}
+
+impl Effect for LimiterFx {
+    fn process(&mut self, samples: &mut [f32]) {
+        let n = self.window.len() as u64;
+        let slow = time_coeff(1000.0, SAMPLE_RATE);
+        let makeup = if self.normalize { 1.0 / self.limit } else { 1.0 };
+
+        for s in samples.iter_mut() {
+            let gain = (self.limit / s.abs().max(1e-10)).min(1.0);
+
+            while self.minima.back().is_some_and(|&(_, g)| g >= gain) {
+                self.minima.pop_back();
+            }
+            self.minima.push_back((self.index, gain));
+            while self.minima.front().is_some_and(|&(i, _)| i + n <= self.index) {
+                self.minima.pop_front();
+            }
+            self.index += 1;
+            let min = self.minima.front().map_or(1.0, |&(_, g)| g);
+
+            self.average = slow * self.average + (1.0 - slow) * min;
+            let target = if self.asc {
+                min.min(1.0 - self.asc_level * (1.0 - self.average))
+            } else {
+                min
+            };
+
+            self.env = if target < self.env {
+                target
+            } else {
+                self.release * self.env + (1.0 - self.release) * target
+            };
+
+            self.sum += self.env as f64 - self.window.pop_front().unwrap_or(1.0) as f64;
+            self.window.push_back(self.env);
+            let smooth = (self.sum / n as f64) as f32;
+
+            self.delay.push_back(*s);
+            let delayed = self.delay.pop_front().unwrap_or(0.0);
+            *s = (delayed * smooth).clamp(-self.limit, self.limit) * makeup;
+        }
+    }
+
+    fn set_param(&mut self, p: String, v: f32) {
+        match p.as_str() {
+            "limit" => self.limit = db_to_lin(v.clamp(-40.0, 0.0)),
+            "attack" => {
+                self.attack_ms = v.clamp(0.1, 80.0);
+                self.reset();
+            }
+            "release" => self.release = time_coeff(v.clamp(5.0, 1000.0), SAMPLE_RATE),
+            "asc_enable" => self.asc = v > 0.5,
+            "asc_level" => self.asc_level = v.clamp(0.0, 1.0),
+            "normalize" => self.normalize = v > 0.5,
+            _ => {}
+        }
+    }
+
+    fn configGUI(&self, send: ParamSender) -> gtk::Box {
+        let limiter_fx = gtk::Box::new(Orientation::Vertical, 10);
+
+        add_spin(&limiter_fx, &tr("Limit (db): "), -40.0, 0.0, 0.5, 0.0, "limit", send.clone());
+        add_spin(&limiter_fx, &tr("Attack (ms)"), 0.1, 80.0, 0.5, 1.0, "attack", send.clone());
+        add_spin(&limiter_fx, &tr("Release (ms)"), 5.0, 1000.0, 1.0, 50.0, "release", send.clone());
+
+        let asc_enable = gtk::CheckButton::with_label(&tr("Enable ASC"));
+        asc_enable.set_active(true);
+        limiter_fx.append(&asc_enable);
+        asc_enable.connect_toggled({
+            let send = send.clone();
+            move |c| send("asc_enable", if c.is_active() { 1.0 } else { 0.0 })
+        });
+
+        add_spin(&limiter_fx, &tr("ASC level"), 0.0, 1.0, 0.05, 0.5, "asc_level", send.clone());
+
+        let normalize = gtk::CheckButton::with_label(&tr("Normalize to 0dB"));
+        normalize.set_active(true);
+        limiter_fx.append(&normalize);
+        normalize.connect_toggled(move |c| {
+            send("normalize", if c.is_active() { 1.0 } else { 0.0 })
+        });
+
+        limiter_fx
+    }
+
+    fn new() -> Self {
+        Self::create()
+    }
+
+    fn name() -> &'static String {
+        std::boxed::Box::leak(std::boxed::Box::new(tr("Limiter")))
+    }
+
+    fn description() -> &'static String {
+        std::boxed::Box::leak(std::boxed::Box::new(tr("")))
+    }
+
+    fn category() -> &'static String {
+        std::boxed::Box::leak(std::boxed::Box::new(tr("")))
+    }
+}
