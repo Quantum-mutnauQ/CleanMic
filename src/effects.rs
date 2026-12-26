@@ -5,6 +5,7 @@ use gtk::prelude::*;
 use gtk::*;
 use std::boxed::Box as HeapBox;
 use std::collections::VecDeque;
+use nnnoiseless::DenoiseState;
 
 pub const SAMPLE_RATE: u32 = 48_000;
 
@@ -131,9 +132,15 @@ pub fn available_effects() -> Vec<EffectDescriptor> {
             category: LimiterFx::category(),
             constructor: || HeapBox::new(LimiterFx::new()),
         },
+        EffectDescriptor {
+            name: DenoiseFx::name(),
+            description: DenoiseFx::description(),
+            category: DenoiseFx::category(),
+            constructor: || HeapBox::new(DenoiseFx::new()),
+        },
     ]
     /* * TODO:
-        - Rauschunterdrückung RRNoise
+        ✔ Rauschunterdrückung RRNoise
         - Parameterischer EQ
         - Auto-Gain
         - Echounterdrückung
@@ -1206,6 +1213,61 @@ impl Effect for LimiterFx {
 
     fn name() -> &'static String {
         std::boxed::Box::leak(std::boxed::Box::new(tr("Limiter")))
+    }
+
+    fn description() -> &'static String {
+        std::boxed::Box::leak(std::boxed::Box::new(tr("")))
+    }
+
+    fn category() -> &'static String {
+        std::boxed::Box::leak(std::boxed::Box::new(tr("")))
+    }
+}
+
+// ───────────────────────────── RRNois (nnnoiseless) ─────────────────────────────
+
+const FRAME: usize = DenoiseState::FRAME_SIZE; // 480 Samples
+
+pub struct DenoiseFx {
+    state: HeapBox<DenoiseState<'static>>,
+    input: [f32; FRAME],
+    output: [f32; FRAME],
+    pos: usize,
+}
+
+impl Effect for DenoiseFx {
+    fn new() -> Self {
+        Self {
+            state: DenoiseState::new(),
+            input: [0.0; FRAME],
+            output: [0.0; FRAME],
+            pos: 0,
+        }
+    }
+
+    fn process(&mut self, samples: &mut [f32]) {
+        for s in samples.iter_mut() {
+            // RNNoise i16-Wertebereich
+            self.input[self.pos] = *s * 32768.0;
+            *s = self.output[self.pos] / 32768.0;
+            self.pos += 1;
+
+            if self.pos == FRAME {
+                self.state.process_frame(&mut self.output, &self.input);
+                self.pos = 0;
+            }
+        }
+    }
+
+    fn configGUI(&self, _send: ParamSender) -> gtk::Box {
+        let denoise_fx = gtk::Box::new(Orientation::Vertical, 10);
+        denoise_fx.append(&gtk::Label::new(Some(&tr("Keine Einstellungen"))));
+         
+        denoise_fx
+    }
+
+    fn name() -> &'static String {
+        std::boxed::Box::leak(std::boxed::Box::new(tr("Noise Suppression")))
     }
 
     fn description() -> &'static String {
