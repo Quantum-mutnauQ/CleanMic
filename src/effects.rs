@@ -132,11 +132,12 @@ pub fn available_effects() -> Vec<EffectDescriptor> {
             constructor: || HeapBox::new(LimiterFx::new()),
         },
     ]
-    /** TODO:
+    /* * TODO:
         - Rauschunterdrückung RRNoise
         - Parameterischer EQ
         - Auto-Gain
         - Echounterdrückung
+        - 3x Multiband zu nx Multiband
         - Bad mic
     **/
 }
@@ -350,17 +351,17 @@ impl Effect for FilterFx {
     }
 
     fn configGUI(&self, send: ParamSender) -> gtk::Box {
-        let expander_fx = gtk::Box::new(Orientation::Vertical, 10);
+        let filter_fx = gtk::Box::new(Orientation::Vertical, 10);
 
         let names = [tr("Highpass"), tr("Lowpass"), tr("Notch"), tr("Peaking"), tr("Low Shelf"), tr("High Shelf")];
         let refs: Vec<&str> = names.iter().map(|s| s.as_str()).collect();
         let selector = gtk::DropDown::from_strings(&refs);
-        expander_fx.append(&selector);
+        filter_fx.append(&selector);
 
-        let frequency = add_spin(&expander_fx, &tr("Frequency (Hz)"), 20.0, 20000.0, 1.0, 80.0, "frequency", send.clone());
-        let order = add_spin(&expander_fx, &tr("Order"), 2.0, 8.0, 2.0, 2.0, "order", send.clone());
-        let q = add_spin(&expander_fx, &tr("Q"), 0.1, 30.0, 0.1, 1.0, "q", send.clone());
-        let gain = add_spin(&expander_fx, &tr("Gain (dB)"), -24.0, 24.0, 0.5, 0.0, "gain", send.clone());
+        let frequency = add_spin(&filter_fx, &tr("Frequency (Hz)"), 20.0, 20000.0, 1.0, 80.0, "frequency", send.clone());
+        let order = add_spin(&filter_fx, &tr("Order"), 2.0, 8.0, 2.0, 2.0, "order", send.clone());
+        let q = add_spin(&filter_fx, &tr("Q"), 0.1, 30.0, 0.1, 1.0, "q", send.clone());
+        let gain = add_spin(&filter_fx, &tr("Gain (dB)"), -24.0, 24.0, 0.5, 0.0, "gain", send.clone());
 
         selector.connect_selected_notify(move |d|{
             let kind = d.selected();
@@ -372,7 +373,7 @@ impl Effect for FilterFx {
 
         });
 
-        expander_fx
+        filter_fx
     }
 
     fn name() -> &'static String {
@@ -528,7 +529,7 @@ impl Effect for ExpanderFx {
             } else {
                 ((x_db - self.p.threshold_db) * (ratio - 1.0)).max(self.p.range_db)
             };
-            self.env = smooth_gain(self.env, gain_db, self.attack, self.release);
+            self.env = smooth_gain(self.env, gain_db, self.release, self.attack); // Release und attack Tauschen, da sinkende Flanke
             *s *= db_to_lin(self.env);
         }
     }
@@ -605,6 +606,8 @@ pub struct GateFx {
     state: GateState,
     counter: usize,
     gain: f32,
+    env: f32,
+    env_coeff: f32,
 }
 
 impl GateFx {
@@ -634,6 +637,9 @@ impl GateFx {
             state: GateState::Closed,
             counter: 0,
             gain: floor,
+
+            env: 0.0,
+            env_coeff: time_coeff(20.0, sr),
         }
     }
 
@@ -645,7 +651,8 @@ impl GateFx {
         let close_threshold =
             self.threshold * 10.0_f32.powf(-self.hysteresis / 20.0);
 
-        let level = x.abs();
+        self.env = x.abs().max(self.env * self.env_coeff);
+        let level = self.env;
 
         let above_open = level >= open_threshold;
         let above_close = level >= close_threshold;
@@ -662,7 +669,7 @@ impl GateFx {
             Attack => {
                 let c = self.counter + 1;
 
-                if !above_open {
+                if !above_close {
                     (Closed, 0)
                 } else if c >= self.attack_n {
                     (Open, 0)
@@ -842,8 +849,8 @@ impl Effect for DeEsserFx {
     fn set_param(&mut self, p: String, v: f32) {
         if p == "threshold" { self.threshold_db = v }
         else if p == "ratio" { self.ratio = v }
-        else if p == "attack" { self.attack = v }
-        else if p == "release" { self.release = v }
+        else if p == "attack" { self.attack = time_coeff(v, SAMPLE_RATE) }
+        else if p == "release" { self.release = time_coeff(v, SAMPLE_RATE) }
     }
 
     fn configGUI(&self, send: ParamSender) -> gtk::Box {
