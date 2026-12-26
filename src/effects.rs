@@ -132,6 +132,13 @@ pub fn available_effects() -> Vec<EffectDescriptor> {
             constructor: || HeapBox::new(LimiterFx::new()),
         },
     ]
+    /** TODO:
+        - Rauschunterdrückung RRNoise
+        - Parameterischer EQ
+        - Auto-Gain
+        - Echounterdrückung
+        - Bad mic
+    **/
 }
 
 impl EffectChain {
