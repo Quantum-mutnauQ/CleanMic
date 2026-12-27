@@ -1,4 +1,5 @@
 use crate::i18n::tr;
+use crate::effect_echo_cancell::EchoCanncellFx;
 use oxiaudio_dsp::{biquad, BiquadFilter, Compressor, DeEsser, Expander, MultibandCompressor, NoiseGate,ParametricEq,};
 use std::f32::consts::FRAC_1_SQRT_2;
 use gtk::prelude::*;
@@ -138,10 +139,16 @@ pub fn available_effects() -> Vec<EffectDescriptor> {
             category: DenoiseFx::category(),
             constructor: || HeapBox::new(DenoiseFx::new()),
         },
+        EffectDescriptor {
+            name: EchoCanncellFx::name(),
+            description: EchoCanncellFx::description(),
+            category: EchoCanncellFx::category(),
+            constructor: || HeapBox::new(EchoCanncellFx::new()),
+        },
     ]
     /* * TODO:
         ✔ Rauschunterdrückung RRNoise
-        - Echounterdrückung
+        ✔ Echounterdrückung
         - 3x Multiband zu nx Multiband
         - Bad mic
     **/

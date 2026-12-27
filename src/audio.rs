@@ -6,6 +6,7 @@ use std::{cell::RefCell, collections::VecDeque, rc::Rc, sync::{Arc, Mutex}};
 use crate::effects::EffectChain;
 use crate::effects::*;
 use crate::mic_volume::{Globals, MicControl};
+use crate::effect_echo_cancell::{SINKS, ECHO_REF};
 
 type SharedBuf = Arc<Mutex<VecDeque<f32>>>;
 type StreamPair = (StreamRc, pw::stream::StreamListener<()>);
@@ -96,6 +97,12 @@ fn run(tx: async_channel::Sender<AudioEvent>, cmd_rx: pw::channel::Receiver<Audi
             }
             let Some(props) = global.props else { return };
 
+            if props.get("media.class") == Some("Audio/Sink") {
+                let name = props.get("node.name").unwrap_or("").to_string();
+                let desc = props.get("node.description").unwrap_or(&name).to_string();
+                SINKS.lock().unwrap().push((global.id, name, desc));
+                return;
+            }
 
             if props.get("media.class") != Some("Audio/Source") {
                 return;
@@ -119,6 +126,7 @@ fn run(tx: async_channel::Sender<AudioEvent>, cmd_rx: pw::channel::Receiver<Audi
         })
         .global_remove(move |id| {
             let _ = tx_rm.send_blocking(AudioEvent::MicRemoved(id));
+            SINKS.lock().unwrap().retain(|s| s.0 != id);
         }).register();
 
 
@@ -137,6 +145,7 @@ fn run(tx: async_channel::Sender<AudioEvent>, cmd_rx: pw::channel::Receiver<Audi
         let registry = registry.clone();
         let tx = tx.clone();
         let mic: Rc<RefCell<Option<MicControl>>> = Default::default();
+        let referense: Rc<RefCell<Option<(EffectId, StreamPair)>>> = Default::default();
         move |cmd| match cmd {
             AudioCommand::SelectMic(name) => {
                 if name == VIRTUAL_MIC_NAME || name.starts_with("cleanmic") {
@@ -156,9 +165,26 @@ fn run(tx: async_channel::Sender<AudioEvent>, cmd_rx: pw::channel::Receiver<Audi
                 }
             }
             AudioCommand::AddEffect { id, effect } => chain.lock().unwrap().add(id, effect),
-            AudioCommand::RemoveEffect(id) => chain.lock().unwrap().remove(id),
+            AudioCommand::RemoveEffect(id) => {
+                chain.lock().unwrap().remove(id);
+                let is_reference = referense.borrow().as_ref().is_some_and(|(r, _)| *r == id); //refferenz Beenden, beim löschen des effeckts
+                if is_reference {
+                    *referense.borrow_mut() = None;
+                }
+            }
             AudioCommand::MoveEffect { id, new_index } => chain.lock().unwrap().move_to(id, new_index),
             AudioCommand::SetEffectEnabled { id, enabled } => chain.lock().unwrap().set_slot_enabled(id, enabled),
+            AudioCommand::SetParam { id, param, value } if param == "echo_output" => {
+                let target = SINKS.lock().unwrap().iter()
+                    .find(|s| s.0 == value as u32)
+                    .map(|s| s.1.clone()); // None = Standardausgabe
+                *referense.borrow_mut() = None; // alten Stream beenden
+                ECHO_REF.lock().unwrap().clear();
+                match create_refference(&core, target.as_deref()) {
+                    Ok(pair) => *referense.borrow_mut() = Some((id, pair)),
+                    Err(e) => eprintln!("Referenz fehlgeschlagen: {e}"),
+                }
+            }
             AudioCommand::SetParam { id, param, value } => chain.lock().unwrap().set_param(id, param, value),
             AudioCommand::SetChainEnabled(on) => chain.lock().unwrap().set_enabled(on),
             AudioCommand::SetDefaultSourse(name) => {
@@ -289,4 +315,39 @@ fn create_capture(core: &pw::core::CoreRc, target: &str, buf: SharedBuf, chain: 
 
     stream.connect(spa::utils::Direction::Input,None, StreamFlags::AUTOCONNECT | StreamFlags::MAP_BUFFERS | StreamFlags::RT_PROCESS, &mut params, )?;
     Ok((stream, listener))
+}
+fn create_refference(core: &pw::core::CoreRc, target: Option<&str>) -> Result<StreamPair, Box<dyn std::error::Error>> {
+    let mut brops = properties! {
+        *pw::keys::MEDIA_TYPE => "Audio",
+        *pw::keys::MEDIA_CATEGORY => "Capture",
+        "stream.capture.sink" => "true",
+        "node.name" => "cleanmic_reference",
+    };
+    if let Some(t) = target {
+        brops.insert("target.object", t);
+        brops.insert("node.dont-reconnect", "true");
+    }
+    let sream = StreamRc::new(core.clone(), &tr("CleanMic Reference"), brops)?;
+
+    let listener = sream
+        .add_local_listener_with_user_data(())
+        .process(|sream, _| {
+            let Some(mut buffer) = sream.dequeue_buffer() else { return };
+            let data = &mut buffer.datas_mut()[0];
+            let offset = data.chunk().offset() as usize;
+            let size = data.chunk().size() as usize;
+            let Some(bytes) = data.data().and_then(|s| s.get(offset..offset + size)) else { return };
+
+            let mut q = ECHO_REF.lock().unwrap();
+            q.extend(bytes.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])));
+            while q.len() > MAX_BUFFERED {
+                q.pop_front();
+            }
+        })
+        .register()?;
+
+    let bytes = format_bytes();
+    let mut params = [spa::pod::Pod::from_bytes(&bytes).unwrap()];
+    sream.connect(spa::utils::Direction::Input, None, StreamFlags::AUTOCONNECT | StreamFlags::MAP_BUFFERS | StreamFlags::RT_PROCESS, &mut params)?;
+    Ok((sream, listener))
 }

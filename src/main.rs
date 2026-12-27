@@ -5,6 +5,7 @@ mod tray;
 mod audio;
 mod effects;
 mod mic_volume;
+mod effect_echo_cancell;
 
 use UI::on_activate;
 use config::build_config_path;

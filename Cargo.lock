@@ -6,6 +6,7 @@ version = 4
 name = "CleanMic"
 version = "0.0.0"
 dependencies = [
+ "aec3",
  "async-channel",
  "gettext-rs",
  "gtk4",
@@ -15,6 +16,17 @@ dependencies = [
  "nnnoiseless",
  "oxiaudio-dsp",
  "pipewire",
+]
+
+[[package]]
+name = "aec3"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e01e59d8e76cad6340c1df50f8c6877f5c3fb0b047d5aca87def5f1753b717c6"
+dependencies = [
+ "log",
+ "num-complex",
+ "rustfft",
 ]
 
 [[package]]
@@ -1189,6 +1201,12 @@ checksum = "224399e74b87b5f3557511d98dff8b14089b3dadafcab6bb93eab67d3aace965"
 dependencies = [
  "scopeguard",
 ]
+
+[[package]]
+name = "log"
+version = "0.4.35"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "malloc_buf"
