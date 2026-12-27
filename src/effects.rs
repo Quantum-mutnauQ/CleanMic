@@ -141,8 +141,6 @@ pub fn available_effects() -> Vec<EffectDescriptor> {
     ]
     /* * TODO:
         ✔ Rauschunterdrückung RRNoise
-        - Parameterischer EQ
-        - Auto-Gain
         - Echounterdrückung
         - 3x Multiband zu nx Multiband
         - Bad mic
