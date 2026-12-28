@@ -12,7 +12,7 @@ pub const SAMPLE_RATE: u32 = 48_000;
 
 // ───────────────────────────── Hilfs funktion ─────────────────────────────
 
-fn add_spin(parent: &gtk::Box, label: &str, min: f64, max: f64, step: f64, value: f64, param: impl Into<String>, send: ParamSender, ) -> gtk::Box{
+fn add_spin_all(parent: &gtk::Box, label: &str, min: f64, max: f64, step: f64, value: f64, param: impl Into<String>, send: ParamSender, ) -> (gtk::Box, gtk::SpinButton){
     let param = param.into();
     let row = gtk::Box::new(Orientation::Horizontal, 10);
     row.append(&gtk::Label::new(Some(label)));
@@ -25,6 +25,12 @@ fn add_spin(parent: &gtk::Box, label: &str, min: f64, max: f64, step: f64, value
 
     row.append(&spin);
     parent.append(&row);
+
+    (row, spin)
+}
+
+fn add_spin(parent: &gtk::Box, label: &str, min: f64, max: f64, step: f64, value: f64, param: impl Into<String>, send: ParamSender, ) -> gtk::Box{
+    let (row, spin) = add_spin_all(parent, label, min, max, step, value, param, send);
 
     row
 }
@@ -149,7 +155,7 @@ pub fn available_effects() -> Vec<EffectDescriptor> {
     /* * TODO:
         ✔ Rauschunterdrückung RRNoise
         ✔ Echounterdrückung
-        - 3x Multiband zu nx Multiband
+        ✔ 3x Multiband zu nx Multiband
         - Bad mic
     **/
 }
@@ -898,125 +904,172 @@ impl Effect for DeEsserFx {
 // ───────────────────────────── Multiband-Kompressor ─────────────────────────────
 
 struct Band {
-    split: Option<([Biquad; 2], [Biquad; 2])>,
+    id: u32,
+    start: f32,
+    end: f32,
+    filter: Biquad,
     comp: CompressorFx,
+    gain: f32,
 }
 
+impl Band {
+    fn new(id: u32) -> Self {
+        let comp= CompressorFx::create(Compressor::new(-20.0, 3.0, 10.0, 100.0), SAMPLE_RATE);
+        let filter = Biquad::new(BiquadFilter::bandpass(1414.0, 1.4, SAMPLE_RATE));
+        let mut band =Self { id, start: 1000.0, end: 2000.0, filter, comp, gain: 1.0 };
+        band.update_filter();
+        band
+    }
+
+    fn update_filter(&mut self) {
+        let center = (self.start * self.end).sqrt();
+        let q = center / (self.end - self.start).max(1.0);
+        let w = std::f32::consts::TAU * center /SAMPLE_RATE as f32;
+        let alpha = w.sin() /(2.0 * q);
+        let a0 = 1.0 + alpha;
+
+        let c =&mut self.filter.c;
+        c.b0 =alpha / a0;
+        c.b1 =0.0;
+        c.b2 =-alpha / a0;
+        c.a1 =-2.0 * w.cos() / a0;
+        c.a2 =(1.0 - alpha) / a0;
+    }
+}
+
+#[derive(Default)]
 pub struct MultibandFx {
     bands: Vec<Band>,
 }
 
 impl MultibandFx {
-    pub fn create(m: MultibandCompressor, sr: u32) -> Self {
-        let n = m.bands.len();
-        let bands = m
-            .bands
-            .iter()
-            .enumerate()
-            .map(|(i, b)| {
-                let split = match b.crossover_hz {
-                    Some(cf) if i + 1 < n => {
-                        let lp = BiquadFilter::lowpass(cf, FRAC_1_SQRT_2, sr);
-                        let hp = BiquadFilter::highpass(cf, FRAC_1_SQRT_2, sr);
-                        Some(([Biquad::new(lp), Biquad::new(lp)], [Biquad::new(hp), Biquad::new(hp)]))
-                    }
-                    _ => None,
-                };
-                let comp = CompressorFx::create(
-                    Compressor::new(b.threshold_db, b.ratio, b.attack_ms, b.release_ms)
-                        .with_makeup(b.makeup_gain_db),
-                    sr,
-                );
-                Band { split, comp }
-            })
-            .collect();
-        Self { bands }
-    }
-
-
-    fn frequen_band(typ: &str, send: ParamSender) -> gtk::Expander {
+    fn frequen_band(id: u32, send: ParamSender) -> (gtk::Expander, gtk::Button) {
         let settings_box = gtk::Box::new(Orientation::Vertical, 10);
 
-        let expander = gtk::Expander::new(Some(&tr(typ)));
+        let title = |start: f64, end: f64| format!("{} ({}Hz - {}Hz)", tr("Fequenzband"), start, end);
+
+        let expander = gtk::Expander::new(Some(&title(1000.0, 2000.0)));
         expander.set_child(Some(&settings_box));
 
-        add_spin(&settings_box, &tr("Threshold (dB)"), -60.0, 0.0, 0.5, -20.0, format!("threshold_{}", typ), send.clone());
+        let (_, start_spinn) = add_spin_all(&settings_box, &tr("Start Frequenz (Hz)"), 20.0, 1999.0, 10.0, 1000.0, format!("start_{id}"), send.clone());
 
-        add_spin(&settings_box, &tr("Ratio (x:1)"), 1.0, 20.0, 0.5, 3.0, format!("ratio_{}", typ), send.clone());
+        let (_, end_spinn) = add_spin_all(&settings_box, &tr("End Frequenz (Hz)"), 1001.0, 20000.0, 10.0, 2000.0, format!("end_{id}"), send.clone());
 
-        add_spin(&settings_box, &tr("Attack (ms)"), 0.1, 200.0, 0.5, 10.0, format!("attack_{}", typ), send.clone());
+        add_spin(&settings_box, &tr("Threshold (dB)"), -60.0, 0.0, 0.5, -20.0, format!("threshold_{id}"), send.clone());
 
-        add_spin(&settings_box, &tr("Release (ms)"), 5.0, 1000.0, 1.0, 100.0, format!("release_{}", typ), send.clone());
+        add_spin(&settings_box, &tr("Ratio (x:1)"), 1.0, 20.0, 0.5, 3.0, format!("ratio_{id}"), send.clone());
 
-        add_spin(&settings_box, &tr("Makeup Gain (dB)"), -12.0, 24.0, 1.0, 0.0, format!("makeup_{}", typ), send.clone());
+        add_spin(&settings_box, &tr("Attack (ms)"), 0.1, 200.0, 0.5, 10.0, format!("attack_{id}"), send.clone());
 
-        add_spin(&settings_box, &tr("Band Gain (dB)"), -12.0, 12.0, 1.0, 0.0, format!("gain_{}", typ), send.clone());
+        add_spin(&settings_box, &tr("Release (ms)"), 10.0, 1000.0, 1.0, 100.0, format!("release_{id}"), send.clone());
 
-        expander
+        add_spin(&settings_box, &tr("Makeup Gain (dB)"), -12.0, 24.0, 1.0, 0.0, format!("makeup_{id}"), send.clone());
+
+        add_spin(&settings_box, &tr("Band Gain (dB)"), -12.0, 12.0, 1.0, 0.0, format!("gain_{id}"), send);
+
+        let remove_button = gtk::Button::with_label(&tr("Löschen"));
+        settings_box.append(&remove_button);
+
+        start_spinn.connect_value_changed({
+            let end_spinn = end_spinn.downgrade();
+            let the_thing_that_hoalds_everithing = expander.downgrade();
+            move |s| {
+                let (Some(end), Some(expander)) = (end_spinn.upgrade(), the_thing_that_hoalds_everithing.upgrade()) else { return };
+                end.set_range(s.value() + 1.0, 20000.0);
+                expander.set_label(Some(&title(s.value(), end.value())));
+            }
+        });
+
+        end_spinn.connect_value_changed({
+            let start_spinn = start_spinn.downgrade();
+            let yet_a_nother_copy = expander.downgrade();
+            move |e| {
+                let (Some(start), Some(expander)) = (start_spinn.upgrade(), yet_a_nother_copy.upgrade()) else { return };
+                start.set_range(20.0, e.value() - 1.0);
+                expander.set_label(Some(&title(start.value(), e.value())));
+            }
+        });
+
+        (expander, remove_button)
     }
 }
 
 impl Effect for MultibandFx {
+    fn new() -> Self {
+        Self::default()
+    }
+
     fn process(&mut self, samples: &mut [f32]) {
         for s in samples.iter_mut() {
-            let mut remaining = *s;
-            let mut sum = 0.0;
+            let x = *s;
+            let mut out = x;
             for band in &mut self.bands {
-                match &mut band.split {
-                    Some((lp, hp)) => {
-                        let low_mid = lp[0].tick(remaining);
-                        let low = lp[1].tick(low_mid);
-                        let high_mid = hp[0].tick(remaining);
-                        let high = hp[1].tick(high_mid);
-                        sum += band.comp.tick(low);
-                        remaining = high;
-                    }
-                    None => {
-                        sum += band.comp.tick(remaining);
-                        break;
-                    }
-                }
+                let b = band.filter.tick(x);
+                out += band.comp.tick(b) * band.gain - b;
             }
-            *s = sum;
+            *s = out;
         }
     }
 
-    fn new() -> Self {
-        Self::create(MultibandCompressor::three_band(-20.0, -20.0, -20.0), SAMPLE_RATE)
-    }
-
     fn set_param(&mut self, p: String, v: f32) {
-        if p == "low_mid" { }
+        let Some((key, id)) = p.split_once('_') else { return };
+        let Ok(id) = id.parse::<u32>() else { return };
+
+        match key {
+            "add" => self.bands.push(Band::new(id)),
+            "remov" => self.bands.retain(|b| b.id != id),
+            _ => {
+                let Some(band) = self.bands.iter_mut().find(|b| b.id == id) else { return };
+                match key {
+                    "start" => { band.start = v; band.update_filter(); }
+                    "end" => { band.end = v; band.update_filter(); }
+                    "gain" => band.gain = db_to_lin(v),
+                    "makeup" => band.comp.set_param("makeup_gain".into(), v),
+                    "threshold" | "ratio" | "attack" | "release" => band.comp.set_param(key.into(), v),
+                    _ => {}
+                }
+            }
+        }
     }
 
     fn configGUI(&self, send: ParamSender) -> gtk::Box {
         let multiband_box = gtk::Box::new(Orientation::Vertical, 10);
+        multiband_box.append(&gtk::Label::new(Some(&tr("Fequenzbänder"))));
 
-        let low_mid_box = gtk::Box::new(Orientation::Horizontal, 10);
-        multiband_box.append(&low_mid_box);
+        let scroller = gtk::ScrolledWindow::new();
+        scroller.set_min_content_height(250);
+        let list = gtk::ListBox::new();
+        list.set_selection_mode(gtk::SelectionMode::None);
+        scroller.set_child(Some(&list));
 
-        let low_mid_label = gtk::Label::new(Some(&tr("Low / Mid: ")));
-        low_mid_box.append(&low_mid_label);
+        let frame = gtk::Frame::new(None);
+        frame.set_child(Some(&scroller));
+        multiband_box.append(&frame);
 
-        let low_mid_spin = gtk::SpinButton::with_range(20.0, 1000.0, 0.5);
-        let low_mid = send.clone();
-        low_mid_spin.connect_value_changed(move |s| low_mid("low_mid", s.value() as f32));
-        low_mid_box.append(&low_mid_spin);
+        let add_button = gtk::Button::with_label(&tr("Frequenzband hinzufügen"));
+        multiband_box.append(&add_button);
 
-        let mid_high_box = gtk::Box::new(Orientation::Horizontal, 10);
-        multiband_box.append(&mid_high_box);
+        let next_id = std::cell::Cell::new(0u32);
+        add_button.connect_clicked(move |_| {
+            let id = next_id.get();
+            next_id.set(id + 1);
+            send(&format!("add_{id}"), 0.0);
 
-        let mid_high_label = gtk::Label::new(Some(&tr("Mid / High: ")));
-        mid_high_box.append(&mid_high_label);
+            let (band_gi, remove_button) = Self::frequen_band(id, send.clone());
+            let row = gtk::ListBoxRow::new();
+            row.set_child(Some(&band_gi));
+            list.append(&row);
 
-        let mid_high_spin = gtk::SpinButton::with_range(4000.0, 20000.0, 0.5);
-        let mid_high = send.clone();
-        mid_high_spin.connect_value_changed(move |s| mid_high("mid_high", s.value() as f32));
-        mid_high_box.append(&mid_high_spin);
-
-        multiband_box.append(&Self::frequen_band("low",send.clone()));
-        multiband_box.append(&Self::frequen_band("mid",send.clone()));
-        multiband_box.append(&Self::frequen_band("high",send.clone()));
+            remove_button.connect_clicked({
+                let (sent, list, row) = (send.clone(), list.downgrade(), row.downgrade());
+                move |_| {
+                    sent(&format!("remov_{id}"), 0.0);
+                    if let (Some(list), Some(row)) = (list.upgrade(), row.upgrade()) {
+                        list.remove(&row);
+                    }
+                }
+            });
+        });
 
         multiband_box
     }
@@ -1030,7 +1083,7 @@ impl Effect for MultibandFx {
     }
 
     fn category() -> &'static String {
-       std::boxed::Box::leak(std::boxed::Box::new(tr("")))
+        std::boxed::Box::leak(std::boxed::Box::new(tr("")))
     }
 }
 
