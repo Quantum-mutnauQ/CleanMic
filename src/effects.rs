@@ -1,13 +1,11 @@
 use crate::i18n::tr;
 use crate::effect_echo_cancell::EchoCanncellFx;
-use oxiaudio_dsp::{biquad, BiquadFilter, Compressor, DeEsser, Expander, MultibandCompressor, NoiseGate,ParametricEq,};
-use std::f32::consts::FRAC_1_SQRT_2;
+use oxiaudio_dsp::{biquad, BiquadFilter, Compressor, DeEsser, Expander, NoiseGate};
 use gtk::prelude::*;
 use gtk::*;
 use std::boxed::Box as HeapBox;
 use std::collections::VecDeque;
 use nnnoiseless::DenoiseState;
-use rand::Rng;
 
 pub const SAMPLE_RATE: u32 = 48_000;
 
