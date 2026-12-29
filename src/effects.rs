@@ -7,6 +7,7 @@ use gtk::*;
 use std::boxed::Box as HeapBox;
 use std::collections::VecDeque;
 use nnnoiseless::DenoiseState;
+use rand::Rng;
 
 pub const SAMPLE_RATE: u32 = 48_000;
 
@@ -151,12 +152,18 @@ pub fn available_effects() -> Vec<EffectDescriptor> {
             category: EchoCanncellFx::category(),
             constructor: || HeapBox::new(EchoCanncellFx::new()),
         },
+        EffectDescriptor {
+            name: BadMicFx::name(),
+            description: BadMicFx::description(),
+            category: BadMicFx::category(),
+            constructor: || HeapBox::new(BadMicFx::new()),
+        },
     ]
     /* * TODO:
         ✔ Rauschunterdrückung RRNoise
         ✔ Echounterdrückung
         ✔ 3x Multiband zu nx Multiband
-        - Bad mic
+        ✔ Bad mic
     **/
 }
 
@@ -1326,6 +1333,123 @@ impl Effect for DenoiseFx {
 
     fn name() -> &'static String {
         std::boxed::Box::leak(std::boxed::Box::new(tr("Noise Suppression")))
+    }
+
+    fn description() -> &'static String {
+        std::boxed::Box::leak(std::boxed::Box::new(tr("")))
+    }
+
+    fn category() -> &'static String {
+        std::boxed::Box::leak(std::boxed::Box::new(tr("")))
+    }
+}
+
+// ───────────────────────────── Bad Mic ─────────────────────────────
+
+pub struct BadMicFx {
+    badnis: u32, // 0 = Aussetzer, 1 = Überkomprimierung, 2 = Blechern
+    strength: f32,
+
+    muted: bool,
+    remaining: usize,
+    fade: f32,
+
+    comp: CompressorFx,
+
+    tone: Filter,
+    comb: VecDeque<f32>,
+}
+
+impl BadMicFx {
+    fn dropout(&mut self, x: f32) -> f32 {
+        if self.remaining == 0 {
+            self.muted = !self.muted;
+            let r = rand::random::<f32>();
+            let ms = if self.muted {
+                30.0 + r * 250.0 * self.strength
+            } else {
+                100.0 + r * 1500.0 * (1.1 - self.strength)
+            };
+            self.remaining = (ms * SAMPLE_RATE as f32 / 1000.0) as usize;
+        }
+        self.remaining -= 1;
+
+        let target = if self.muted { 0.0 } else { 1.0 };
+        self.fade += (target - self.fade) * 0.01;
+        x * self.fade
+    }
+
+    fn crush(&mut self, x: f32) -> f32 {
+        let drive = 1.0 + 7.0 * self.strength;
+        (self.comp.tick(x) * drive).clamp(-0.6, 0.6)
+    }
+
+    fn tinny(&mut self, x: f32) -> f32 {
+        let filtered = self.tone.sections.iter_mut().fold(x, |v, s| s.tick(v));
+
+        let echo = self.comb.pop_front().unwrap_or(0.0);
+        let y = filtered + echo * 0.7;
+        self.comb.push_back(y);
+
+        (x + (y * 0.6 - x) * self.strength).clamp(-1.0, 1.0)
+    }
+}
+
+impl Effect for BadMicFx {
+    fn new() -> Self {
+        let mut tone = Filter::highpass(4, 700.0, SAMPLE_RATE);
+        tone.sections.extend(Filter::lowpass(4, 3500.0, SAMPLE_RATE).sections);
+        tone.sections.extend(Filter::peaking(1800.0, 3.0, 10.0, SAMPLE_RATE).sections);
+
+        let comp = Compressor::new(-45.0, 20.0, 0.5, 30.0).with_makeup(24.0);
+
+        Self {
+            badnis: 0,
+            strength: 0.7,
+            muted: true,
+            remaining: 0,
+            fade: 1.0,
+            comp: CompressorFx::create(comp, SAMPLE_RATE),
+            tone,
+            comb: std::iter::repeat(0.0).take(72).collect(),
+        }
+    }
+
+    fn process(&mut self, samples: &mut [f32]) {
+        for s in samples.iter_mut() {
+            *s = match self.badnis {
+                0 => self.dropout(*s),
+                1 => self.crush(*s),
+                _ => self.tinny(*s),
+            };
+        }
+    }
+
+    fn set_param(&mut self, p: String, v: f32) {
+        match p.as_str() {
+            "badnis" => self.badnis = v as u32,
+            "strength" => self.strength = v.clamp(0.0, 1.0),
+            _ => {}
+        }
+    }
+
+    fn configGUI(&self, send: ParamSender) -> gtk::Box {
+        let bad_mic_fx = gtk::Box::new(Orientation::Vertical, 10);
+
+        let names = [tr("Aussetzer"), tr("Überkomprimierung"), tr("Blechern")];
+        let refs: Vec<&str> = names.iter().map(|s| s.as_str()).collect();
+        let selector = gtk::DropDown::from_strings(&refs);
+        bad_mic_fx.append(&selector);
+
+        add_spin(&bad_mic_fx, &tr("Stärke"), 0.0, 1.0, 0.05, 0.7, "strength", send.clone());
+
+        selector.connect_selected_notify(move |d| send("badnis", d.selected() as f32));
+
+        bad_mic_fx
+    }
+
+    fn name() -> &'static String {
+        std::boxed::Box::leak(std::boxed::Box::new(tr("Bad Mic")))
     }
 
     fn description() -> &'static String {
