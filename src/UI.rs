@@ -360,6 +360,13 @@ pub fn on_activate(app: &gtk::Application, auto_start: bool) {
          }
      });
 
+     effects_active.connect_toggled({
+         let cmd_tx = cmd_tx.clone();
+         move |cb| {
+             let _ = cmd_tx.send(AudioCommand::SetChainEnabled(cb.is_active()));
+         }
+     });
+
      input_dropdown.connect_selected_notify({
          let mics = mics.clone();
          let cmd_tx = cmd_tx.clone();
