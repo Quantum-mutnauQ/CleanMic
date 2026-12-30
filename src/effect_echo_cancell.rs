@@ -1,5 +1,6 @@
 use crate::i18n::tr;
 use crate::effects::{Effect, ParamSender};
+use crate::config::EffectConfig;
 use aec3::nodes::audio::AudioFormat;
 use aec3::pipelines::linear::{self, LinearPipeline};
 use gtk::prelude::*;
@@ -150,6 +151,15 @@ impl Effect for EchoCanncellFx {
         glib::timeout_add_seconds_local(3, refresh); // Alle 3 Secunden auffrischen
 
         echo_canncell_fx
+    }
+
+    fn extract_config_sav(&self) -> EffectConfig {
+        EffectConfig {
+            id: 0,
+            kind: "EchoCanncellFx".into(),
+            enabled: true,
+            params: vec![],
+        }
     }
 
     fn name() -> &'static String {

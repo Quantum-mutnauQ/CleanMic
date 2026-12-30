@@ -6,6 +6,7 @@ use gtk::*;
 use std::boxed::Box as HeapBox;
 use std::collections::VecDeque;
 use nnnoiseless::DenoiseState;
+use crate::config::EffectConfig;
 
 pub const SAMPLE_RATE: u32 = 48_000;
 
@@ -44,6 +45,8 @@ pub trait Effect: Send + 'static {
     fn configGUI(&self, send: ParamSender) -> gtk::Box;
 
     fn set_param(&mut self, _param: String, _value: f32) {}
+
+    fn extract_config_sav(&self) -> EffectConfig;
 
     fn new() -> Self
     where
@@ -195,6 +198,18 @@ impl EffectChain {
 
     pub fn set_enabled(&mut self, enabled: bool) {
         self.enabled = enabled;
+    }
+
+    pub fn extrect_config_save(&mut self) -> Vec<EffectConfig>{
+        let mut savs = Vec::new();
+
+        for s in self.effects.iter_mut() {
+            let mut sav = s.fx.extract_config_sav();
+            sav.id=s.id;
+            sav.enabled=s.enabled;
+            savs.push(sav);
+        }
+        savs
     }
 
     pub fn process(&mut self, samples: &mut [f32]) {
@@ -399,6 +414,21 @@ impl Effect for FilterFx {
         filter_fx
     }
 
+    fn extract_config_sav(&self) -> EffectConfig {
+        EffectConfig {
+            id: 0,
+            kind: "FilterFx".into(),
+            enabled: true,
+            params: vec![
+                ("kind".into(), self.kind as f32),
+                ("frequency".into(), self.hz),
+                ("order".into(), self.order as f32),
+                ("q".into(), self.q),
+                ("gain".into(), self.gain_db),
+            ],
+        }
+    }
+
     fn name() -> &'static String {
         std::boxed::Box::leak(std::boxed::Box::new(tr("Filter")))
     }
@@ -507,6 +537,23 @@ impl Effect for CompressorFx {
 
         expander_fx
     }
+
+    fn extract_config_sav(&self) -> EffectConfig {
+        EffectConfig {
+            id: 0,
+            kind: "CompressorFx".into(),
+            enabled: true,
+            params: vec![
+                ("threshold".into(), self.p.threshold_db),
+                ("ratio".into(), self.p.ratio),
+                ("attack".into(), self.p.attack_ms),
+                ("release".into(), self.p.release_ms),
+                ("knee".into(), self.p.knee_db),
+                ("makeup_gain".into(), self.p.makeup_gain_db),
+            ],
+        }
+    }
+
     fn name() -> &'static String {
         std::boxed::Box::leak(std::boxed::Box::new(tr("CompressorFx")))
     }
@@ -593,6 +640,21 @@ impl Effect for ExpanderFx {
         add_spin(&expander_fx, &tr("Range (dB)"), -80.0, 0.0, 1.0, -40.0, "range", send.clone());
 
         expander_fx
+    }
+
+    fn extract_config_sav(&self) -> EffectConfig {
+        EffectConfig {
+            id: 0,
+            kind: "ExpanderFx".into(),
+            enabled: true,
+            params: vec![
+                ("threshold".into(), self.p.threshold_db),
+                ("ratio".into(), self.p.ratio),
+                ("attack".into(), self.p.attack_ms),
+                ("release".into(), self.p.release_ms),
+                ("range".into(), self.p.range_db),
+            ],
+        }
     }
 
     fn name() -> &'static String {
@@ -813,6 +875,22 @@ impl Effect for GateFx {
         gate_fx
     }
 
+    fn extract_config_sav(&self) -> EffectConfig {
+        EffectConfig {
+            id: 0,
+            kind: "GateFx".into(),
+            enabled: true,
+            params: vec![
+                ("threshold".into(), lin_to_db(self.threshold)),
+                ("range".into(), lin_to_db(self.floor)),
+                ("attack".into(), self.attack_n as f32 * 1000.0 / self.sample_rate as f32),
+                ("hold".into(), self.hold_n as f32 * 1000.0 / self.sample_rate as f32),
+                ("release".into(), self.release_n as f32 * 1000.0 / self.sample_rate as f32),
+                ("hysteresis".into(), self.hysteresis),
+            ],
+        }
+    }
+
     fn name() -> &'static String {
         std::boxed::Box::leak(std::boxed::Box::new(tr("GateFx")))
     }
@@ -835,6 +913,10 @@ pub struct DeEsserFx {
     threshold_db: f32,
     ratio: f32,
     env: f32,
+
+    //Für config
+    attack_ms:f32,
+    release_ms:f32,
 }
 
 impl DeEsserFx {
@@ -848,6 +930,9 @@ impl DeEsserFx {
             threshold_db: p.threshold_db,
             ratio: p.ratio.max(1.0),
             env: 0.0,
+
+            attack_ms: p.attack_ms,
+            release_ms: p.release_ms,
         }
     }
 }
@@ -872,8 +957,8 @@ impl Effect for DeEsserFx {
     fn set_param(&mut self, p: String, v: f32) {
         if p == "threshold" { self.threshold_db = v }
         else if p == "ratio" { self.ratio = v }
-        else if p == "attack" { self.attack = time_coeff(v, SAMPLE_RATE) }
-        else if p == "release" { self.release = time_coeff(v, SAMPLE_RATE) }
+        else if p == "attack" { self.attack = time_coeff(v, SAMPLE_RATE); self.attack_ms = v}
+        else if p == "release" { self.release = time_coeff(v, SAMPLE_RATE); self.release_ms = v}
     }
 
     fn configGUI(&self, send: ParamSender) -> gtk::Box {
@@ -888,6 +973,20 @@ impl Effect for DeEsserFx {
         add_spin(&de_esser_fx, &tr("Release (ms)"), 5.0, 1000.0, 1.0, 50.0, "release".to_string(), send.clone());
 
         de_esser_fx
+    }
+
+    fn extract_config_sav(&self) -> EffectConfig {
+        EffectConfig {
+            id: 0,
+            kind: "DeEsserFx".into(),
+            enabled: true,
+            params: vec![
+                ("threshold".into(), self.threshold_db),
+                ("ratio".into(), self.ratio),
+                ("attack".into(), self.attack_ms), 
+                ("release".into(), self.release_ms),
+            ],
+        }
     }
 
     fn new() -> Self {
@@ -1079,6 +1178,21 @@ impl Effect for MultibandFx {
         multiband_box
     }
 
+    fn extract_config_sav(&self) -> EffectConfig {
+        let mut params = Vec::new();
+        for band in &self.bands {
+            params.push((format!("start_{}", band.id), band.start));
+            params.push((format!("end_{}", band.id), band.end));
+            params.push((format!("gain_{}", band.id), lin_to_db(band.gain)));
+            params.push((format!("threshold_{}", band.id), band.comp.p.threshold_db));
+            params.push((format!("ratio_{}", band.id), band.comp.p.ratio));
+            params.push((format!("attack_{}", band.id), band.comp.p.attack_ms));
+            params.push((format!("release_{}", band.id), band.comp.p.release_ms));
+            params.push((format!("makeup_{}", band.id), band.comp.p.makeup_gain_db));
+        }
+        EffectConfig { id: 0, kind: "MultibandFx".into(), enabled: true, params }
+    }
+
     fn name() -> &'static String {
         std::boxed::Box::leak(std::boxed::Box::new(tr("Multiband Fx")))
     }
@@ -1120,6 +1234,15 @@ impl Effect for Gain {
 
     fn set_param(&mut self, p: String, v: f32) {
         if p == "gain_db" { self.0 = db_to_lin(v); }
+    }
+
+    fn extract_config_sav(&self) -> EffectConfig {
+        EffectConfig {
+            id: 0,
+            kind: "Gain".into(),
+            enabled: true,
+            params: vec![("gain_db".into(), lin_to_db(self.0))],
+        }
     }
 
     fn name() -> &'static String {
@@ -1270,6 +1393,22 @@ impl Effect for LimiterFx {
         limiter_fx
     }
 
+    fn extract_config_sav(&self) -> EffectConfig {
+        EffectConfig {
+            id: 0,
+            kind: "LimiterFx".into(),
+            enabled: true,
+            params: vec![
+                ("limit".into(), lin_to_db(self.limit)),
+                ("attack".into(), self.attack_ms),
+                ("release".into(), lin_to_db(self.release)), // ebenso ms als Feld sparen
+                ("asc_enable".into(), if self.asc { 1.0 } else { 0.0 }),
+                ("asc_level".into(), self.asc_level),
+                ("normalize".into(), if self.normalize { 1.0 } else { 0.0 }),
+            ],
+        }
+    }
+
     fn new() -> Self {
         Self::create()
     }
@@ -1327,6 +1466,15 @@ impl Effect for DenoiseFx {
         denoise_fx.append(&gtk::Label::new(Some(&tr("Keine Einstellungen"))));
          
         denoise_fx
+    }
+
+    fn extract_config_sav(&self) -> EffectConfig {
+        EffectConfig {
+            id: 0,
+            kind: "DenoiseFx".into(),
+            enabled: true,
+            params: vec![],
+        }
     }
 
     fn name() -> &'static String {
@@ -1444,6 +1592,18 @@ impl Effect for BadMicFx {
         selector.connect_selected_notify(move |d| send("badnis", d.selected() as f32));
 
         bad_mic_fx
+    }
+
+    fn extract_config_sav(&self) -> EffectConfig {
+        EffectConfig {
+            id: 0,
+            kind: "BadMicFx".into(),
+            enabled: true,
+            params: vec![
+                ("badnis".into(), self.badnis as f32),
+                ("strength".into(), self.strength),
+            ],
+        }
     }
 
     fn name() -> &'static String {
