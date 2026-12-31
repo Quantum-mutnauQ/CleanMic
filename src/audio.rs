@@ -7,6 +7,7 @@ use crate::effects::EffectChain;
 use crate::effects::*;
 use crate::mic_volume::{Globals, MicControl};
 use crate::effect_echo_cancell::{SINKS, ECHO_REF};
+use crate::config::EffectConfig;
 
 type SharedBuf = Arc<Mutex<VecDeque<f32>>>;
 type StreamPair = (StreamRc, pw::stream::StreamListener<()>);
@@ -20,7 +21,8 @@ pub enum AudioCommand {
     SetParam { id: EffectId, param: String, value: f32 },
     SetChainEnabled(bool),
     SetDefaultSourse(String),
-    SetMicVolume(f64)
+    SetMicVolume(f64),
+    GetEffectChainConfig(std::sync::mpsc::Sender<Vec<EffectConfig>>),
 }
 
 pub struct Microphone {
@@ -198,7 +200,11 @@ fn run(tx: async_channel::Sender<AudioEvent>, cmd_rx: pw::channel::Receiver<Audi
             AudioCommand::SetMicVolume(vulume) =>{
                 if let Some(m) = mic.borrow().as_ref() {
                     m.set_volume(vulume);
-                }        
+                }
+            }
+            AudioCommand::GetEffectChainConfig(reply) => {
+                let configs = chain.lock().unwrap().extrect_config_save();
+                let _ = reply.send(configs);
             }
         }
     });

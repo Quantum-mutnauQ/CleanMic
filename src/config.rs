@@ -11,18 +11,86 @@ pub struct EffectConfig {
     pub params: Vec<(String, f32)>,
 }
 
-impl EffectConfig {
-    pub fn set(&mut self, name: &str, value: f32) {
-        if let Some(id) = name.strip_prefix("remove_") {
-            let suffix = format!("_{id}");
-            self.params.retain(|(n, _)| !n.ends_with(&suffix));
-            return;
+pub fn format_effects(effects: &[EffectConfig]) -> String {
+    let mut config = String::from("");
+
+    for effect in effects {
+        config.push_str("{");
+        config.push_str(&format!("id={};kind={};enabled={};", effect.id, effect.kind, effect.enabled));
+        config.push_str("params = {");
+
+        for (name, value) in &effect.params {
+            config.push_str(&format!(
+                "{}={};",
+                name, value
+            ));
         }
-        match self.params.iter_mut().find(|(n, _)| n == name) {
-            Some(p) => p.1 = value,
-            None => self.params.push((name.to_string(), value)),
+        config.push_str("};},");
+    }
+
+    config.push_str(");");
+
+    config
+}
+
+pub fn parse_effects(effects: String) -> Vec<EffectConfig> {
+    let mut result = Vec::new();
+
+    for effect in effects.split("},") {
+        let effect = effect.trim();
+
+        if effect.is_empty() {
+            continue;
+        }
+
+        let effect = effect.trim_start_matches('{').trim_end_matches(");").trim_end_matches('}').trim();
+
+        let Some((main, params)) = effect.split_once("params = {") else {
+            continue;
+        };
+
+        let mut id = None;
+        let mut kind = None;
+        let mut enabled = None;
+
+        for field in main.split(';') {
+            let Some((key, value)) = field.split_once('=') else {
+                continue;
+            };
+
+            match key.trim() {
+                "id" => id = value.trim().parse::<u64>().ok(),
+                "kind" => kind = Some(value.trim().to_string()),
+                "enabled" => enabled = value.trim().parse::<bool>().ok(),
+                _ => {}
+            }
+        }
+
+        let mut parsed_params = Vec::new();
+
+        let params = params.trim_end_matches("};").trim_end_matches('}');
+
+        for param in params.split(';') {
+            let Some((name, value)) = param.split_once('=') else {
+                continue;
+            };
+
+            if let Ok(value) = value.trim().parse::<f32>() {
+                parsed_params.push((name.trim().to_string(), value));
+            }
+        }
+
+        if let (Some(id), Some(kind), Some(enabled)) = (id, kind, enabled) {
+            result.push(EffectConfig {
+                id,
+                kind,
+                enabled,
+                params: parsed_params,
+            });
         }
     }
+
+    result
 }
 
 
@@ -38,13 +106,16 @@ pub fn build_config_path() {
 }
 
 
-
-pub fn save_settings(){
+pub fn save_settings(effects_sav: Vec<EffectConfig>){
     println!("save config");
+    
+    let setting = format_settings(&effects_sav);
 
+    println!("Config: {}", setting);
 }
 
-pub fn load_settings(){
+pub fn load_settings() -> Vec<EffectConfig>{
     println!("load confing");
 
+    Vec::<EffectConfig>::new()
 }

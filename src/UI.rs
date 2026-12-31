@@ -1,5 +1,5 @@
 use crate::i18n::tr;
-use crate::config::{save_settings, load_settings};
+use crate::config::{save_settings, load_settings, EffectConfig};
 use crate::effects::{available_effects, EffectId, ParamSender};
 use crate::audio::AudioCommand;
 use std::rc::Rc;
@@ -258,9 +258,6 @@ pub fn on_activate(app: &gtk::Application, auto_start: bool) {
 
     load_settings();
 
-    app.connect_shutdown(|_| {
-        save_settings();
-    });
     window.set_child(Some(&ui_box));
 
     if let Some((rx, handle)) = crate::tray::start() {
@@ -383,6 +380,7 @@ pub fn on_activate(app: &gtk::Application, auto_start: bool) {
          let cmd_tx = cmd_tx.clone();
          let next_id = next_id.clone();
          let effeckts_list = effeckts_list.clone();
+         let app = app.clone();
              move |button| {
              let selection_window = ApplicationWindow::builder().application(&app).build();
              selection_window.set_title(Some(&tr("Effeckt hinzufügen")));
@@ -493,6 +491,23 @@ pub fn on_activate(app: &gtk::Application, auto_start: bool) {
             selection_window.present();
          }
      });
+
+    app.connect_shutdown({
+        let cmd_tx = cmd_tx.clone();
+        move |_| {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let _ = cmd_tx.send(AudioCommand::GetEffectChainConfig(tx));
+            let effects_sav = match rx.recv_timeout(std::time::Duration::from_secs(1)) {
+                Ok(effects) => effects,
+                Err(e) => {
+                    eprintln!("Keine Config vom Audio-Thread: {e}");
+                    Vec::new()
+                }
+            };
+
+            save_settings(effects_sav);
+        }
+    });
 
      if !(auto_start && autostart.is_active()) {
          window.present();
