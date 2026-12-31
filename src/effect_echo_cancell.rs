@@ -155,11 +155,14 @@ impl Effect for EchoCanncellFx {
 
     fn extract_config_sav(&self) -> EffectConfig {
         EffectConfig {
-            id: 0,
-            kind: "EchoCanncellFx".into(),
+            kind: Self::kind().into(),
             enabled: true,
             params: vec![],
         }
+    }
+
+    fn kind() -> &'static String {
+        std::boxed::Box::leak(std::boxed::Box::new(tr("EchoCanncellFx")))
     }
 
     fn name() -> &'static String {

@@ -165,6 +165,8 @@ pub fn on_activate(app: &gtk::Application, auto_start: bool) {
     #[cfg(flatpak)]
     dw::StyleManager::default().set_color_scheme(adw::ColorScheme::Default);
 
+    let effects_sav = load_settings();
+
     let ui_box = gtk::Box::new(Orientation::Vertical, 0);
 
     let Some(app) = window.application() else { return };
@@ -255,8 +257,6 @@ pub fn on_activate(app: &gtk::Application, auto_start: bool) {
 
     overlay.add_overlay(&blocking_box);
     ui_box.append(&overlay);
-
-    load_settings();
 
     window.set_child(Some(&ui_box));
 
@@ -509,6 +509,27 @@ pub fn on_activate(app: &gtk::Application, auto_start: bool) {
         }
     });
 
+    let descs = available_effects();
+
+    for sav in effects_sav {
+        let Some(d) = descs.iter().find(|d| *d.kind == sav.kind) else {
+            eprintln!("Unbekannter Effekt in der Config: {}", sav.kind);
+            continue;
+        };
+
+        let enabled = sav.enabled;
+        let id = next_id.replace(next_id.get() + 1);
+
+        let mut effect = (d.constructor)();
+        effect.load_config_saf(sav);
+
+        let gui = effect.configGUI(make_sender(id, &cmd_tx));
+        let check = add_effect_row(&effeckts_list, id, d.name, gui, cmd_tx.clone());
+        let _ = cmd_tx.send(AudioCommand::AddEffect { id, effect });
+
+        check.set_active(enabled);
+    }
+
      if !(auto_start && autostart.is_active()) {
          window.present();
      }
@@ -531,7 +552,7 @@ fn count_rows(list: &gtk::ListBox) -> i32 {
     n
 }
 
-fn add_effect_row(list: &gtk::ListBox, id: EffectId, name: &str, config_gui: gtk::Box, tx: Rc<pw::channel::Sender<AudioCommand>>,) {
+fn add_effect_row(list: &gtk::ListBox, id: EffectId, name: &str, config_gui: gtk::Box, tx: Rc<pw::channel::Sender<AudioCommand>>,) -> gtk::CheckButton{
     let send: ParamSender = make_sender(id, &tx);
 
     let (settings, check_button, up, down, remove) = effectTemplateGUI(name.to_string(), &config_gui);
@@ -564,6 +585,8 @@ fn add_effect_row(list: &gtk::ListBox, id: EffectId, name: &str, config_gui: gtk
             let _ = tx.send(AudioCommand::RemoveEffect(id));
         }
     ));
+
+    check_button
 }
 
 fn move_row(list: &gtk::ListBox, row: &gtk::ListBoxRow, new_index: i32, id: EffectId, tx: &pw::channel::Sender<AudioCommand>) {

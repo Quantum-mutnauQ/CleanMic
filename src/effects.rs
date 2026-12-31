@@ -4,7 +4,7 @@ use oxiaudio_dsp::{biquad, BiquadFilter, Compressor, DeEsser, Expander, NoiseGat
 use gtk::prelude::*;
 use gtk::*;
 use std::boxed::Box as HeapBox;
-use std::collections::VecDeque;
+use std::collections::{VecDeque, BTreeMap};
 use nnnoiseless::DenoiseState;
 use crate::config::EffectConfig;
 
@@ -48,7 +48,19 @@ pub trait Effect: Send + 'static {
 
     fn extract_config_sav(&self) -> EffectConfig;
 
+    fn load_config_saf(&mut self, sav: EffectConfig) {
+        for (param, value) in sav.params {
+            self.set_param(param, value);
+        }
+    }
+
+
     fn new() -> Self
+    where
+        Self: Sized;
+
+
+    fn kind() -> &'static String
     where
         Self: Sized;
 
@@ -85,6 +97,7 @@ impl Default for EffectChain {
 }
 
 pub struct EffectDescriptor {
+    pub kind: &'static String,
     pub name: &'static String,
     pub description: &'static String,
     pub category: &'static String,
@@ -94,66 +107,77 @@ pub struct EffectDescriptor {
 pub fn available_effects() -> Vec<EffectDescriptor> {
     vec![
         EffectDescriptor {
+            kind: Gain::kind(),
             name: Gain::name(),
             description: Gain::description(),
             category: Gain::category(),
             constructor: || HeapBox::new(Gain::new()),
         },
         EffectDescriptor {
+            kind: MultibandFx::kind(),
             name: MultibandFx::name(),
             description: MultibandFx::description(),
             category: MultibandFx::category(),
             constructor: || HeapBox::new(MultibandFx::new()),
         },
         EffectDescriptor {
+            kind: DeEsserFx::kind(),
             name: DeEsserFx::name(),
             description: DeEsserFx::description(),
             category: DeEsserFx::category(),
             constructor: || HeapBox::new(DeEsserFx::new()),
         },
         EffectDescriptor {
+            kind: GateFx::kind(),
             name: GateFx::name(),
             description: GateFx::description(),
             category: GateFx::category(),
             constructor: || HeapBox::new(GateFx::new()),
         },
         EffectDescriptor {
+            kind: ExpanderFx::kind(),
             name: ExpanderFx::name(),
             description: ExpanderFx::description(),
             category: ExpanderFx::category(),
             constructor: || HeapBox::new(ExpanderFx::new()),
         },
         EffectDescriptor {
+            kind: CompressorFx::kind(),
             name: CompressorFx::name(),
             description: CompressorFx::description(),
             category: CompressorFx::category(),
             constructor: || HeapBox::new(CompressorFx::new()),
         },
         EffectDescriptor {
+            kind: FilterFx::kind(),
             name: FilterFx::name(),
             description: FilterFx::description(),
             category: FilterFx::category(),
             constructor: || HeapBox::new(FilterFx::new()),
         },
         EffectDescriptor {
+            kind: LimiterFx::kind(),
             name: LimiterFx::name(),
             description: LimiterFx::description(),
             category: LimiterFx::category(),
             constructor: || HeapBox::new(LimiterFx::new()),
         },
         EffectDescriptor {
+            kind: DenoiseFx::kind(),
             name: DenoiseFx::name(),
             description: DenoiseFx::description(),
             category: DenoiseFx::category(),
             constructor: || HeapBox::new(DenoiseFx::new()),
         },
         EffectDescriptor {
+            kind: EchoCanncellFx::kind(),
             name: EchoCanncellFx::name(),
             description: EchoCanncellFx::description(),
             category: EchoCanncellFx::category(),
             constructor: || HeapBox::new(EchoCanncellFx::new()),
         },
         EffectDescriptor {
+            kind: BadMicFx::kind(),
             name: BadMicFx::name(),
             description: BadMicFx::description(),
             category: BadMicFx::category(),
@@ -165,6 +189,7 @@ pub fn available_effects() -> Vec<EffectDescriptor> {
         ✔ Echounterdrückung
         ✔ 3x Multiband zu nx Multiband
         ✔ Bad mic
+        - Standartwerte ersteuen durch die Variablen!!!!
     **/
 }
 
@@ -205,7 +230,6 @@ impl EffectChain {
 
         for s in self.effects.iter_mut() {
             let mut sav = s.fx.extract_config_sav();
-            sav.id=s.id;
             sav.enabled=s.enabled;
             savs.push(sav);
         }
@@ -416,8 +440,7 @@ impl Effect for FilterFx {
 
     fn extract_config_sav(&self) -> EffectConfig {
         EffectConfig {
-            id: 0,
-            kind: "FilterFx".into(),
+            kind: Self::kind().into(),
             enabled: true,
             params: vec![
                 ("kind".into(), self.kind as f32),
@@ -427,6 +450,10 @@ impl Effect for FilterFx {
                 ("gain".into(), self.gain_db),
             ],
         }
+    }
+
+    fn kind() -> &'static String {
+        std::boxed::Box::leak(std::boxed::Box::new(tr("FilterFx")))
     }
 
     fn name() -> &'static String {
@@ -523,25 +550,24 @@ impl Effect for CompressorFx {
     fn configGUI(&self, send: ParamSender) -> gtk::Box{
         let expander_fx = gtk::Box::new(Orientation::Vertical, 10);
 
-        add_spin(&expander_fx, &tr("Threshold (dB)"), -60.0, 0.0, 0.5, -18.0, "threshold", send.clone());
+        add_spin(&expander_fx, &tr("Threshold (dB)"), -60.0, 0.0, 0.5, self.p.threshold_db.into(), "threshold", send.clone());
 
-        add_spin(&expander_fx, &tr("Ratio (:1)"), 1.0, 20.0, 0.1, 4.0, "ratio", send.clone());
+        add_spin(&expander_fx, &tr("Ratio (:1)"), 1.0, 20.0, 0.1, self.p.ratio.into(), "ratio", send.clone());
 
-        add_spin(&expander_fx, &tr("Attack (ms)"), 0.1, 200.0, 0.1, 10.0, "attack", send.clone());
+        add_spin(&expander_fx, &tr("Attack (ms)"), 0.1, 200.0, 0.1, self.p.attack_ms.into(), "attack", send.clone());
 
-        add_spin( &expander_fx, &tr("Release (ms)"), 10.0, 1000.0, 1.0, 100.0, "release", send.clone());
+        add_spin( &expander_fx, &tr("Release (ms)"), 10.0, 1000.0, 1.0, self.p.release_ms.into(), "release", send.clone());
 
-        add_spin( &expander_fx, &tr("Knee (dB)"), 0.0, 24.0, 0.5, 6.0, "knee", send.clone());
+        add_spin( &expander_fx, &tr("Knee (dB)"), 0.0, 24.0, 0.5, self.p.knee_db.into(), "knee", send.clone());
 
-        add_spin(&expander_fx, &tr("Makeup Gain (dB)"), -12.0, 24.0, 0.5, 0.0, "makeup_gain", send.clone());
+        add_spin(&expander_fx, &tr("Makeup Gain (dB)"), -12.0, 24.0, 0.5, self.p.makeup_gain_db.into(), "makeup_gain", send.clone());
 
         expander_fx
     }
 
     fn extract_config_sav(&self) -> EffectConfig {
         EffectConfig {
-            id: 0,
-            kind: "CompressorFx".into(),
+            kind: Self::kind().into(),
             enabled: true,
             params: vec![
                 ("threshold".into(), self.p.threshold_db),
@@ -552,6 +578,10 @@ impl Effect for CompressorFx {
                 ("makeup_gain".into(), self.p.makeup_gain_db),
             ],
         }
+    }
+
+    fn kind() -> &'static String {
+        std::boxed::Box::leak(std::boxed::Box::new(tr("CompressorFx")))
     }
 
     fn name() -> &'static String {
@@ -644,8 +674,7 @@ impl Effect for ExpanderFx {
 
     fn extract_config_sav(&self) -> EffectConfig {
         EffectConfig {
-            id: 0,
-            kind: "ExpanderFx".into(),
+            kind: Self::kind().into(),
             enabled: true,
             params: vec![
                 ("threshold".into(), self.p.threshold_db),
@@ -655,6 +684,10 @@ impl Effect for ExpanderFx {
                 ("range".into(), self.p.range_db),
             ],
         }
+    }
+
+    fn kind() -> &'static String {
+        std::boxed::Box::leak(std::boxed::Box::new(tr("ExpanderFx")))
     }
 
     fn name() -> &'static String {
@@ -877,8 +910,7 @@ impl Effect for GateFx {
 
     fn extract_config_sav(&self) -> EffectConfig {
         EffectConfig {
-            id: 0,
-            kind: "GateFx".into(),
+            kind: Self::kind().into(),
             enabled: true,
             params: vec![
                 ("threshold".into(), lin_to_db(self.threshold)),
@@ -889,6 +921,10 @@ impl Effect for GateFx {
                 ("hysteresis".into(), self.hysteresis),
             ],
         }
+    }
+
+    fn kind() -> &'static String {
+        std::boxed::Box::leak(std::boxed::Box::new(tr("GateFx")))
     }
 
     fn name() -> &'static String {
@@ -977,8 +1013,7 @@ impl Effect for DeEsserFx {
 
     fn extract_config_sav(&self) -> EffectConfig {
         EffectConfig {
-            id: 0,
-            kind: "DeEsserFx".into(),
+            kind: Self::kind().into(),
             enabled: true,
             params: vec![
                 ("threshold".into(), self.threshold_db),
@@ -987,6 +1022,10 @@ impl Effect for DeEsserFx {
                 ("release".into(), self.release_ms),
             ],
         }
+    }
+
+    fn kind() -> &'static String {
+        std::boxed::Box::leak(std::boxed::Box::new(tr("DeEsserFx")))
     }
 
     fn new() -> Self {
@@ -1190,7 +1229,49 @@ impl Effect for MultibandFx {
             params.push((format!("release_{}", band.id), band.comp.p.release_ms));
             params.push((format!("makeup_{}", band.id), band.comp.p.makeup_gain_db));
         }
-        EffectConfig { id: 0, kind: "MultibandFx".into(), enabled: true, params }
+        EffectConfig {kind: Self::kind().into(), enabled: true, params }
+    }
+
+    fn load_config_saf(&mut self, sav: EffectConfig) {
+        self.bands.clear();
+
+        let mut bands: BTreeMap<u32, Vec<(String, f32)>> = BTreeMap::new();
+
+        for (param, value) in sav.params {
+            let Some((key, id)) = param.split_once('_') else {
+                continue;
+            };
+
+            let Ok(id) = id.parse::<u32>() else {
+                continue;
+            };
+
+            bands.entry(id).or_default().push((key.to_string(), value));
+        }
+
+        for (id, params) in bands {
+            let mut band = Band::new(id);
+
+            for (key, value) in params {
+                match key.as_str() {
+                    "start" => band.start = value,
+                    "end" => band.end = value,
+                    "gain" => band.gain = db_to_lin(value),
+                    "makeup" => band.comp.set_param("makeup_gain".into(), value),
+                    "threshold" | "ratio" | "attack" | "release" => {
+                        band.comp.set_param(key.clone(), value);
+                    }
+                    _ => {}
+                }
+            }
+
+            band.update_filter();
+            self.bands.push(band);
+        }
+    }
+
+    fn kind() -> &'static String {
+        std::boxed::Box::leak(std::boxed::Box::new(tr("MultibandFx")))
     }
 
     fn name() -> &'static String {
@@ -1238,11 +1319,14 @@ impl Effect for Gain {
 
     fn extract_config_sav(&self) -> EffectConfig {
         EffectConfig {
-            id: 0,
-            kind: "Gain".into(),
+            kind: Self::kind().into(),
             enabled: true,
             params: vec![("gain_db".into(), lin_to_db(self.0))],
         }
+    }
+
+    fn kind() -> &'static String {
+        std::boxed::Box::leak(std::boxed::Box::new(tr("Gain")))
     }
 
     fn name() -> &'static String {
@@ -1275,6 +1359,9 @@ pub struct LimiterFx {
     index: u64,
     env: f32,
     average: f32,
+
+    //Für config
+    release_ms: f32,
 }
 
 impl LimiterFx {
@@ -1293,6 +1380,7 @@ impl LimiterFx {
             index: 0,
             env: 1.0,
             average: 1.0,
+            release_ms: 50.0,
         };
         fx.reset();
         fx
@@ -1358,7 +1446,10 @@ impl Effect for LimiterFx {
                 self.attack_ms = v.clamp(0.1, 80.0);
                 self.reset();
             }
-            "release" => self.release = time_coeff(v.clamp(5.0, 1000.0), SAMPLE_RATE),
+            "release" => {
+                self.release_ms = v.clamp(5.0, 1000.0);
+                self.release = time_coeff(self.release_ms, SAMPLE_RATE);
+            }
             "asc_enable" => self.asc = v > 0.5,
             "asc_level" => self.asc_level = v.clamp(0.0, 1.0),
             "normalize" => self.normalize = v > 0.5,
@@ -1395,18 +1486,21 @@ impl Effect for LimiterFx {
 
     fn extract_config_sav(&self) -> EffectConfig {
         EffectConfig {
-            id: 0,
-            kind: "LimiterFx".into(),
+            kind: Self::kind().into(),
             enabled: true,
             params: vec![
                 ("limit".into(), lin_to_db(self.limit)),
                 ("attack".into(), self.attack_ms),
-                ("release".into(), lin_to_db(self.release)), // ebenso ms als Feld sparen
+                ("release".into(), lin_to_db(self.release_ms)),
                 ("asc_enable".into(), if self.asc { 1.0 } else { 0.0 }),
                 ("asc_level".into(), self.asc_level),
                 ("normalize".into(), if self.normalize { 1.0 } else { 0.0 }),
             ],
         }
+    }
+
+    fn kind() -> &'static String {
+        std::boxed::Box::leak(std::boxed::Box::new(tr("LimiterFx")))
     }
 
     fn new() -> Self {
@@ -1470,11 +1564,14 @@ impl Effect for DenoiseFx {
 
     fn extract_config_sav(&self) -> EffectConfig {
         EffectConfig {
-            id: 0,
-            kind: "DenoiseFx".into(),
+            kind: Self::kind().into(),
             enabled: true,
             params: vec![],
         }
+    }
+
+    fn kind() -> &'static String {
+        std::boxed::Box::leak(std::boxed::Box::new(tr("DenoiseFx")))
     }
 
     fn name() -> &'static String {
@@ -1596,14 +1693,17 @@ impl Effect for BadMicFx {
 
     fn extract_config_sav(&self) -> EffectConfig {
         EffectConfig {
-            id: 0,
-            kind: "BadMicFx".into(),
+            kind: Self::kind().into(),
             enabled: true,
             params: vec![
                 ("badnis".into(), self.badnis as f32),
                 ("strength".into(), self.strength),
             ],
         }
+    }
+
+    fn kind() -> &'static String {
+        std::boxed::Box::leak(std::boxed::Box::new(tr("BadMicFx")))
     }
 
     fn name() -> &'static String {

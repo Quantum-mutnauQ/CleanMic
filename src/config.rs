@@ -5,7 +5,6 @@ use gtk::glib;
 static CONFIG_FILE_PATH: OnceLock<PathBuf> = OnceLock::new();
 
 pub struct EffectConfig {
-    pub id: u64,
     pub kind: String,
     pub enabled: bool,
     pub params: Vec<(String, f32)>,
@@ -16,7 +15,7 @@ pub fn format_effects(effects: &[EffectConfig]) -> String {
 
     for effect in effects {
         config.push_str("{");
-        config.push_str(&format!("id={};kind={};enabled={};", effect.id, effect.kind, effect.enabled));
+        config.push_str(&format!("kind={};enabled={};", effect.kind, effect.enabled));
         config.push_str("params = {");
 
         for (name, value) in &effect.params {
@@ -49,7 +48,6 @@ pub fn parse_effects(effects: String) -> Vec<EffectConfig> {
             continue;
         };
 
-        let mut id = None;
         let mut kind = None;
         let mut enabled = None;
 
@@ -59,7 +57,6 @@ pub fn parse_effects(effects: String) -> Vec<EffectConfig> {
             };
 
             match key.trim() {
-                "id" => id = value.trim().parse::<u64>().ok(),
                 "kind" => kind = Some(value.trim().to_string()),
                 "enabled" => enabled = value.trim().parse::<bool>().ok(),
                 _ => {}
@@ -80,9 +77,8 @@ pub fn parse_effects(effects: String) -> Vec<EffectConfig> {
             }
         }
 
-        if let (Some(id), Some(kind), Some(enabled)) = (id, kind, enabled) {
+        if let (Some(kind), Some(enabled)) = (kind, enabled) {
             result.push(EffectConfig {
-                id,
                 kind,
                 enabled,
                 params: parsed_params,
@@ -109,7 +105,7 @@ pub fn build_config_path() {
 pub fn save_settings(effects_sav: Vec<EffectConfig>){
     println!("save config");
     
-    let setting = format_settings(&effects_sav);
+    let setting = format_effects(&effects_sav);
 
     println!("Config: {}", setting);
 }
