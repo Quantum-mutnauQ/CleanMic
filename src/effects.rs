@@ -189,7 +189,7 @@ pub fn available_effects() -> Vec<EffectDescriptor> {
         ✔ Echounterdrückung
         ✔ 3x Multiband zu nx Multiband
         ✔ Bad mic
-        - Standartwerte ersteuen durch die Variablen!!!!
+        ✔ Standartwerte ersteuen durch die Variablen!!!!
     **/
 }
 
@@ -419,11 +419,12 @@ impl Effect for FilterFx {
         let refs: Vec<&str> = names.iter().map(|s| s.as_str()).collect();
         let selector = gtk::DropDown::from_strings(&refs);
         filter_fx.append(&selector);
+        selector.set_selected(self.kind.into());
 
-        let frequency = add_spin(&filter_fx, &tr("Frequency (Hz)"), 20.0, 20000.0, 1.0, 80.0, "frequency", send.clone());
-        let order = add_spin(&filter_fx, &tr("Order"), 2.0, 8.0, 2.0, 2.0, "order", send.clone());
-        let q = add_spin(&filter_fx, &tr("Q"), 0.1, 30.0, 0.1, 1.0, "q", send.clone());
-        let gain = add_spin(&filter_fx, &tr("Gain (dB)"), -24.0, 24.0, 0.5, 0.0, "gain", send.clone());
+        let frequency = add_spin(&filter_fx, &tr("Frequency (Hz)"), 20.0, 20000.0, 1.0, self.hz.into(), "frequency", send.clone());
+        let order = add_spin(&filter_fx, &tr("Order"), 2.0, 8.0, 2.0, (self.order as f32).into(), "order", send.clone());
+        let q = add_spin(&filter_fx, &tr("Q"), 0.1, 30.0, 0.1, self.q.into(), "q", send.clone());
+        let gain = add_spin(&filter_fx, &tr("Gain (dB)"), -24.0, 24.0, 0.5, self.gain_db.into(), "gain", send.clone());
 
         selector.connect_selected_notify(move |d|{
             let kind = d.selected();
@@ -659,15 +660,15 @@ impl Effect for ExpanderFx {
     fn configGUI(&self, send: ParamSender) -> gtk::Box{
         let expander_fx = gtk::Box::new(Orientation::Vertical, 10);
 
-        add_spin(&expander_fx, &tr("Threshold (dB)"), -80.0, 0.0, 0.5, -40.0, "threshold", send.clone());
+        add_spin(&expander_fx, &tr("Threshold (dB)"), -80.0, 0.0, 0.5, self.p.threshold_db.into(), "threshold", send.clone());
 
-        add_spin(&expander_fx, &tr("Ratio (x:1)"), 1.0, 10.0, 0.1, 2.0, "ratio", send.clone());
+        add_spin(&expander_fx, &tr("Ratio (x:1)"), 1.0, 10.0, 0.1, self.p.ratio.into(), "ratio", send.clone());
 
-        add_spin(&expander_fx, &tr("Attack (ms)"), 0.1, 100.0, 0.5, 5.0, "attack", send.clone());
+        add_spin(&expander_fx, &tr("Attack (ms)"), 0.1, 100.0, 0.5, self.p.attack_ms.into(), "attack", send.clone());
 
-        add_spin(&expander_fx, &tr("Release (ms)"), 5.0, 1000.0, 1.0, 100.0, "release", send.clone());
+        add_spin(&expander_fx, &tr("Release (ms)"), 5.0, 1000.0, 1.0, self.p.release_ms.into(), "release", send.clone());
 
-        add_spin(&expander_fx, &tr("Range (dB)"), -80.0, 0.0, 1.0, -40.0, "range", send.clone());
+        add_spin(&expander_fx, &tr("Range (dB)"), -80.0, 0.0, 1.0, self.p.range_db.into(), "range", send.clone());
 
         expander_fx
     }
@@ -893,17 +894,17 @@ impl Effect for GateFx {
     fn configGUI(&self, send: ParamSender) -> gtk::Box {
         let gate_fx = gtk::Box::new(Orientation::Vertical, 10);
 
-        add_spin(&gate_fx, &tr("Threshold (dB)"), -60.0, 0.0, 0.5, -50.0,"threshold".to_string(), send.clone());
+        add_spin(&gate_fx, &tr("Threshold (dB)"), -60.0, 0.0, 0.5, lin_to_db(self.threshold as f32).into(),"threshold".to_string(), send.clone());
 
-        add_spin(&gate_fx, &tr("Range (dB)"), -100.0, 0.0, 1.0, -60.0, "range".to_string(), send.clone());
+        add_spin(&gate_fx, &tr("Range (dB)"), -100.0, 0.0, 1.0, lin_to_db(self.floor as f32).into(), "range".to_string(), send.clone());
 
-        add_spin(&gate_fx, &tr("Attack (ms)"), 0.1, 200.0, 0.5, 1.0, "attack".to_string(), send.clone());
+        add_spin(&gate_fx, &tr("Attack (ms)"), 0.1, 200.0, 0.5, (self.attack_n as f32 * 1000.0 / self.sample_rate as f32).into(), "attack".to_string(), send.clone());
 
-        add_spin(&gate_fx, &tr("Hold (ms)"), 0.0, 1000.0, 1.0, 50.0, "hold".to_string(), send.clone());
+        add_spin(&gate_fx, &tr("Hold (ms)"), 0.0, 1000.0, 1.0, (self.hold_n as f32 * 1000.0 / self.sample_rate as f32).into(), "hold".to_string(), send.clone());
 
-        add_spin(&gate_fx, &tr("Release (ms)"), 5.0, 1000.0, 1.0, 150.0, "release".to_string(), send.clone());
+        add_spin(&gate_fx, &tr("Release (ms)"), 5.0, 1000.0, 1.0, (self.release_n as f32 * 1000.0 / self.sample_rate as f32).into(), "release".to_string(), send.clone());
 
-        add_spin(&gate_fx, &tr("Hysteresis (dB)"), 0.0, 30.0, 0.5, 5.0, "hysteresis".to_string(), send.clone());
+        add_spin(&gate_fx, &tr("Hysteresis (dB)"), 0.0, 30.0, 0.5, self.hysteresis.into(), "hysteresis".to_string(), send.clone());
 
         gate_fx
     }
@@ -1000,13 +1001,13 @@ impl Effect for DeEsserFx {
     fn configGUI(&self, send: ParamSender) -> gtk::Box {
         let de_esser_fx = gtk::Box::new(Orientation::Vertical, 10);
 
-        add_spin(&de_esser_fx, &tr("Threshold (dB)"), -60.0, 0.0, 0.5, -20.0, "threshold".to_string(), send.clone());
+        add_spin(&de_esser_fx, &tr("Threshold (dB)"), -60.0, 0.0, 0.5, self.threshold_db.into(), "threshold".to_string(), send.clone());
 
-        add_spin(&de_esser_fx, &tr("Ratio (x:1)"), 1.0, 20.0, 0.5, 4.0, "ratio".to_string(), send.clone());
+        add_spin(&de_esser_fx, &tr("Ratio (x:1)"), 1.0, 20.0, 0.5, self.ratio.into(), "ratio".to_string(), send.clone());
 
-        add_spin(&de_esser_fx, &tr("Attack (ms)"), 0.1, 200.0, 0.5, 1.0, "attack".to_string(), send.clone());
+        add_spin(&de_esser_fx, &tr("Attack (ms)"), 0.1, 200.0, 0.5, self.attack_ms.into(), "attack".to_string(), send.clone());
 
-        add_spin(&de_esser_fx, &tr("Release (ms)"), 5.0, 1000.0, 1.0, 50.0, "release".to_string(), send.clone());
+        add_spin(&de_esser_fx, &tr("Release (ms)"), 5.0, 1000.0, 1.0, self.release_ms.into(), "release".to_string(), send.clone());
 
         de_esser_fx
     }
@@ -1044,7 +1045,7 @@ impl Effect for DeEsserFx {
     }
 }
 
-// ───────────────────────────── Multiband-Kompressor ─────────────────────────────
+// ───────────────────────────── Multiband-Kompressor ───────────────────────────── !!!!!!!!!!!!!!!!!!!!!!
 
 struct Band {
     id: u32,
@@ -1086,29 +1087,30 @@ pub struct MultibandFx {
 }
 
 impl MultibandFx {
-    fn frequen_band(id: u32, send: ParamSender) -> (gtk::Expander, gtk::Button) {
+    fn frequen_band(band: &Band, send: ParamSender) -> (gtk::Expander, gtk::Button) {
+        let id = band.id;
         let settings_box = gtk::Box::new(Orientation::Vertical, 10);
 
         let title = |start: f64, end: f64| format!("{} ({}Hz - {}Hz)", tr("Fequenzband"), start, end);
 
-        let expander = gtk::Expander::new(Some(&title(1000.0, 2000.0)));
+        let expander = gtk::Expander::new(Some(&title(band.start.into(), band.end.into())));
         expander.set_child(Some(&settings_box));
 
-        let (_, start_spinn) = add_spin_all(&settings_box, &tr("Start Frequenz (Hz)"), 20.0, 1999.0, 10.0, 1000.0, format!("start_{id}"), send.clone());
+        let (_, start_spinn) = add_spin_all(&settings_box, &tr("Start Frequenz (Hz)"), 20.0, 1999.0, 10.0, band.start.into(), format!("start_{id}"), send.clone());
 
-        let (_, end_spinn) = add_spin_all(&settings_box, &tr("End Frequenz (Hz)"), 1001.0, 20000.0, 10.0, 2000.0, format!("end_{id}"), send.clone());
+        let (_, end_spinn) = add_spin_all(&settings_box, &tr("End Frequenz (Hz)"), 1001.0, 20000.0, 10.0, band.end.into(), format!("end_{id}"), send.clone());
 
-        add_spin(&settings_box, &tr("Threshold (dB)"), -60.0, 0.0, 0.5, -20.0, format!("threshold_{id}"), send.clone());
+        add_spin(&settings_box, &tr("Threshold (dB)"), -60.0, 0.0, 0.5, band.comp.p.threshold_db.into(), format!("threshold_{id}"), send.clone());
 
-        add_spin(&settings_box, &tr("Ratio (x:1)"), 1.0, 20.0, 0.5, 3.0, format!("ratio_{id}"), send.clone());
+        add_spin(&settings_box, &tr("Ratio (x:1)"), 1.0, 20.0, 0.5, band.comp.p.ratio.into(), format!("ratio_{id}"), send.clone());
 
-        add_spin(&settings_box, &tr("Attack (ms)"), 0.1, 200.0, 0.5, 10.0, format!("attack_{id}"), send.clone());
+        add_spin(&settings_box, &tr("Attack (ms)"), 0.1, 200.0, 0.5, band.comp.p.attack_ms.into(), format!("attack_{id}"), send.clone());
 
-        add_spin(&settings_box, &tr("Release (ms)"), 10.0, 1000.0, 1.0, 100.0, format!("release_{id}"), send.clone());
+        add_spin(&settings_box, &tr("Release (ms)"), 10.0, 1000.0, 1.0, band.comp.p.release_ms.into(), format!("release_{id}"), send.clone());
 
-        add_spin(&settings_box, &tr("Makeup Gain (dB)"), -12.0, 24.0, 1.0, 0.0, format!("makeup_{id}"), send.clone());
+        add_spin(&settings_box, &tr("Makeup Gain (dB)"), -12.0, 24.0, 1.0, band.comp.p.makeup_gain_db.into(), format!("makeup_{id}"), send.clone());
 
-        add_spin(&settings_box, &tr("Band Gain (dB)"), -12.0, 12.0, 1.0, 0.0, format!("gain_{id}"), send);
+        add_spin(&settings_box, &tr("Band Gain (dB)"), -12.0, 12.0, 1.0, lin_to_db(band.gain).into(), format!("gain_{id}"), send);
 
         let remove_button = gtk::Button::with_label(&tr("Löschen"));
         settings_box.append(&remove_button);
@@ -1134,6 +1136,22 @@ impl MultibandFx {
         });
 
         (expander, remove_button)
+    }
+    fn add_row(list: &gtk::ListBox, band: &Band, send: ParamSender) {
+        let id = band.id;
+        let (expander, remove_button) = Self::frequen_band(band, send.clone());
+
+        let row = gtk::ListBoxRow::new();
+        row.set_child(Some(&expander));
+        list.append(&row);
+
+        let (list, row) = (list.downgrade(), row.downgrade());
+        remove_button.connect_clicked(move |_| {
+            send(&format!("remov_{id}"), 0.0);
+            if let (Some(list), Some(row)) = (list.upgrade(), row.upgrade()) {
+                list.remove(&row);
+            }
+        });
     }
 }
 
@@ -1192,26 +1210,18 @@ impl Effect for MultibandFx {
         let add_button = gtk::Button::with_label(&tr("Frequenzband hinzufügen"));
         multiband_box.append(&add_button);
 
-        let next_id = std::cell::Cell::new(0u32);
+        let first_free = self.bands.iter().map(|b| b.id + 1).max().unwrap_or(0);
+        let next_id = std::cell::Cell::new(first_free);
+
+        for band in &self.bands {
+            Self::add_row(&list, band, send.clone());
+        }
+
         add_button.connect_clicked(move |_| {
             let id = next_id.get();
             next_id.set(id + 1);
             send(&format!("add_{id}"), 0.0);
-
-            let (band_gi, remove_button) = Self::frequen_band(id, send.clone());
-            let row = gtk::ListBoxRow::new();
-            row.set_child(Some(&band_gi));
-            list.append(&row);
-
-            remove_button.connect_clicked({
-                let (sent, list, row) = (send.clone(), list.downgrade(), row.downgrade());
-                move |_| {
-                    sent(&format!("remov_{id}"), 0.0);
-                    if let (Some(list), Some(row)) = (list.upgrade(), row.upgrade()) {
-                        list.remove(&row);
-                    }
-                }
-            });
+            Self::add_row(&list, &Band::new(id), send.clone());
         });
 
         multiband_box
@@ -1308,7 +1318,7 @@ impl Effect for Gain {
     fn configGUI(&self, send: ParamSender) -> gtk::Box{
         let gain_db_box = gtk::Box::new(Orientation::Horizontal, 10);
 
-        add_spin(&gain_db_box, &tr("Gain (db): "), -40.0, 40.0, 0.5, 0.0, "gain_db", send);
+        add_spin(&gain_db_box, &tr("Gain (db): "), -40.0, 40.0, 0.5, lin_to_db(self.0).into(), "gain_db", send);
 
         gain_db_box
     }
@@ -1460,22 +1470,22 @@ impl Effect for LimiterFx {
     fn configGUI(&self, send: ParamSender) -> gtk::Box {
         let limiter_fx = gtk::Box::new(Orientation::Vertical, 10);
 
-        add_spin(&limiter_fx, &tr("Limit (db): "), -40.0, 0.0, 0.5, 0.0, "limit", send.clone());
-        add_spin(&limiter_fx, &tr("Attack (ms)"), 0.1, 80.0, 0.5, 1.0, "attack", send.clone());
-        add_spin(&limiter_fx, &tr("Release (ms)"), 5.0, 1000.0, 1.0, 50.0, "release", send.clone());
+        add_spin(&limiter_fx, &tr("Limit (db): "), -40.0, 0.0, 0.5, lin_to_db(self.limit).into(), "limit", send.clone());
+        add_spin(&limiter_fx, &tr("Attack (ms)"), 0.1, 80.0, 0.5, self.attack_ms.into(), "attack", send.clone());
+        add_spin(&limiter_fx, &tr("Release (ms)"), 5.0, 1000.0, 1.0, self.release_ms.into(), "release", send.clone());
 
         let asc_enable = gtk::CheckButton::with_label(&tr("Enable ASC"));
-        asc_enable.set_active(true);
+        asc_enable.set_active(self.asc);
         limiter_fx.append(&asc_enable);
         asc_enable.connect_toggled({
             let send = send.clone();
             move |c| send("asc_enable", if c.is_active() { 1.0 } else { 0.0 })
         });
 
-        add_spin(&limiter_fx, &tr("ASC level"), 0.0, 1.0, 0.05, 0.5, "asc_level", send.clone());
+        add_spin(&limiter_fx, &tr("ASC level"), 0.0, 1.0, 0.05, self.asc_level.into(), "asc_level", send.clone());
 
         let normalize = gtk::CheckButton::with_label(&tr("Normalize to 0dB"));
-        normalize.set_active(true);
+        normalize.set_active(self.normalize);
         limiter_fx.append(&normalize);
         normalize.connect_toggled(move |c| {
             send("normalize", if c.is_active() { 1.0 } else { 0.0 })
@@ -1491,7 +1501,7 @@ impl Effect for LimiterFx {
             params: vec![
                 ("limit".into(), lin_to_db(self.limit)),
                 ("attack".into(), self.attack_ms),
-                ("release".into(), lin_to_db(self.release_ms)),
+                ("release".into(), self.release_ms),
                 ("asc_enable".into(), if self.asc { 1.0 } else { 0.0 }),
                 ("asc_level".into(), self.asc_level),
                 ("normalize".into(), if self.normalize { 1.0 } else { 0.0 }),
@@ -1682,9 +1692,10 @@ impl Effect for BadMicFx {
         let names = [tr("Aussetzer"), tr("Überkomprimierung"), tr("Blechern")];
         let refs: Vec<&str> = names.iter().map(|s| s.as_str()).collect();
         let selector = gtk::DropDown::from_strings(&refs);
+        selector.set_selected(self.badnis.into());
         bad_mic_fx.append(&selector);
 
-        add_spin(&bad_mic_fx, &tr("Stärke"), 0.0, 1.0, 0.05, 0.7, "strength", send.clone());
+        add_spin(&bad_mic_fx, &tr("Stärke"), 0.0, 1.0, 0.05, self.strength.into(), "strength", send.clone());
 
         selector.connect_selected_notify(move |d| send("badnis", d.selected() as f32));
 
