@@ -165,7 +165,7 @@ pub fn on_activate(app: &gtk::Application, auto_start: bool) {
     #[cfg(flatpak)]
     dw::StyleManager::default().set_color_scheme(adw::ColorScheme::Default);
 
-    let effects_sav = load_settings();
+    let (effects_sav, use_effects, set_deafuld_input, autostart_in_tray, prev_selectet_mic) = load_settings();
 
     let ui_box = gtk::Box::new(Orientation::Vertical, 0);
 
@@ -201,7 +201,7 @@ pub fn on_activate(app: &gtk::Application, auto_start: bool) {
 
     let effects_active = gtk::CheckButton::with_label(&tr("Effeckte anwenden"));
     effects_active.set_halign(gtk::Align::End);
-    effects_active.set_active(true);
+    effects_active.set_active(use_effects);
     mic_settings_hbox.append(&effects_active);
 
 
@@ -224,11 +224,11 @@ pub fn on_activate(app: &gtk::Application, auto_start: bool) {
     main_box.append(&add_button);
 
     let default_input = gtk::CheckButton::with_label(&tr("Als Standard-Eingabe verwenden"));
-    default_input.set_active(true);
+    default_input.set_active(set_deafuld_input);
     main_box.append(&default_input);
 
     let autostart = gtk::CheckButton::with_label(&tr("Autostart in tray"));
-    autostart.set_active(true);
+    autostart.set_active(autostart_in_tray);
     main_box.append(&autostart);
 
 
@@ -332,8 +332,16 @@ pub fn on_activate(app: &gtk::Application, auto_start: bool) {
                          model.append(&desc);
                          if first {
                              input_dropdown.set_selected(0);
-                             let _ = cmd_tx.send(AudioCommand::SelectMic(name));
+                             let _ = cmd_tx.send(AudioCommand::SelectMic(name.clone()));
                          }
+                        if name == prev_selectet_mic {
+                            let index = mics.borrow().iter().position(|mic| mic.name == prev_selectet_mic);
+
+                            if let Some(index) = index {
+                                input_dropdown.set_selected(index as u32);
+                                let _ = cmd_tx.send(AudioCommand::SelectMic(name));
+                            }
+                        }
                      }
                      MicRemoved(id) => {
                          let pos = mics.borrow().iter().position(|m| m.id == id);
@@ -494,6 +502,9 @@ pub fn on_activate(app: &gtk::Application, auto_start: bool) {
 
     app.connect_shutdown({
         let cmd_tx = cmd_tx.clone();
+        let effects_active = effects_active.clone();
+        let default_input = default_input.clone();
+        let autostart = autostart.clone();
         move |_| {
             let (tx, rx) = std::sync::mpsc::channel();
             let _ = cmd_tx.send(AudioCommand::GetEffectChainConfig(tx));
@@ -505,7 +516,12 @@ pub fn on_activate(app: &gtk::Application, auto_start: bool) {
                 }
             };
 
-            save_settings(effects_sav);
+            let selected_name: String = input_dropdown.selected_item()
+                .and_then(|item| item.downcast::<gtk::StringObject>().ok())
+                .map(|s| s.string().to_string()).unwrap_or_default();
+
+
+            save_settings(effects_sav, effects_active.is_active(), default_input.is_active(), autostart.is_active(), selected_name);
         }
     });
 

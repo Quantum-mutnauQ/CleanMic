@@ -11,7 +11,7 @@ pub struct EffectConfig {
 }
 
 pub fn format_effects(effects: &[EffectConfig]) -> String {
-    let mut config = String::from("");
+    let mut config = String::from("(");
 
     for effect in effects {
         config.push_str("{");
@@ -102,16 +102,18 @@ pub fn build_config_path() {
 }
 
 
-pub fn save_settings(effects_sav: Vec<EffectConfig>){
+pub fn save_settings(effects_sav: Vec<EffectConfig>, use_effects:bool, set_deafuld_input:bool, autostart_in_tray:bool, selected_mic:String){
     println!("save config");
     
     let setting = format_effects(&effects_sav);
 
     println!("Config: {}", setting);
+
+    println!("Use Effects: {}; Set Deafult imput: {}; Autostart in tray {}; Selectet Mic: {}", use_effects, set_deafuld_input, autostart_in_tray, selected_mic);
 }
 
-pub fn load_settings() -> Vec<EffectConfig>{
+pub fn load_settings() -> (Vec<EffectConfig>, bool, bool, bool, String) {
     println!("load confing");
 
-    Vec::<EffectConfig>::new()
+    (Vec::<EffectConfig>::new(), true, true, true, "".to_string())
 }
